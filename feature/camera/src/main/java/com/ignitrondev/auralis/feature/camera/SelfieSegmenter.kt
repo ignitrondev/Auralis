@@ -1,0 +1,168 @@
+package com.ignitrondev.auralis.feature.camera
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Matrix
+import androidx.annotation.OptIn
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageProxy
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.Segmentation
+import com.google.mlkit.vision.segmentation.SegmentationMask
+import com.google.mlkit.vision.segmentation.Segmenter
+import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.math.max
+import kotlin.math.min
+
+data class SegmentationResult(
+    val mask: Bitmap,
+    val subjectBounds: OrbitSubjectBounds?,
+)
+
+class LiveSelfieSegmenter {
+
+    private val segmenter: Segmenter = Segmentation.getClient(
+        SelfieSegmenterOptions.Builder()
+            .setDetectorMode(SelfieSegmenterOptions.STREAM_MODE)
+            .enableRawSizeMask()
+            .build(),
+    )
+
+    private val busy = AtomicBoolean(false)
+
+    @OptIn(ExperimentalGetImage::class)
+    fun analyze(
+        imageProxy: ImageProxy,
+        mirrorHorizontally: Boolean,
+        onResult: (SegmentationResult) -> Unit,
+    ) {
+        val mediaImage = imageProxy.image
+        if (mediaImage == null || !busy.compareAndSet(false, true)) {
+            imageProxy.close()
+            return
+        }
+
+        val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+        val inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees)
+
+        segmenter.process(inputImage)
+            .addOnSuccessListener { mask ->
+                val result = buildSegmentationResult(mask, rotationDegrees = 0, mirrorHorizontally = mirrorHorizontally)
+                if (result != null) {
+                    onResult(result)
+                }
+            }
+            .addOnCompleteListener {
+                busy.set(false)
+                imageProxy.close()
+            }
+    }
+
+    fun close() {
+        segmenter.close()
+    }
+}
+
+object SingleImageSelfieSegmenter {
+
+    suspend fun segment(bitmap: Bitmap): SegmentationResult? {
+        val segmenter = Segmentation.getClient(
+            SelfieSegmenterOptions.Builder()
+                .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
+                .enableRawSizeMask()
+                .build(),
+        )
+        return try {
+            val mask = suspendCancellableCoroutine<SegmentationMask?> { continuation ->
+                segmenter.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener { result ->
+                        if (continuation.isActive) continuation.resume(result)
+                    }
+                    .addOnFailureListener {
+                        if (continuation.isActive) continuation.resume(null)
+                    }
+            }
+            mask?.let { buildSegmentationResult(it, rotationDegrees = 0, mirrorHorizontally = false) }
+        } finally {
+            segmenter.close()
+        }
+    }
+}
+
+internal fun buildSegmentationResult(
+    segmentationMask: SegmentationMask,
+    rotationDegrees: Int,
+    mirrorHorizontally: Boolean,
+): SegmentationResult? {
+    val width = segmentationMask.width
+    val height = segmentationMask.height
+    if (width <= 0 || height <= 0) return null
+
+    val buffer = segmentationMask.buffer
+    buffer.rewind()
+
+    val pixels = IntArray(width * height)
+    var minX = width
+    var maxX = -1
+    var minY = height
+    var maxY = -1
+    var foregroundCount = 0
+
+    for (y in 0 until height) {
+        val rowOffset = y * width
+        for (x in 0 until width) {
+            val confidence = buffer.float
+            val feathered = ((confidence - 0.38f) / 0.24f).coerceIn(0f, 1f)
+            val alpha = (feathered * 255f).toInt()
+            pixels[rowOffset + x] = Color.argb(alpha, 0, 0, 0)
+            if (confidence >= 0.55f) {
+                foregroundCount++
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+        }
+    }
+
+    val rawBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    rawBitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+
+    val orientedBitmap = if (rotationDegrees != 0 || mirrorHorizontally) {
+        val matrix = Matrix()
+        if (rotationDegrees != 0) {
+            matrix.postRotate(rotationDegrees.toFloat())
+        }
+        if (mirrorHorizontally) {
+            matrix.postScale(-1f, 1f)
+        }
+        Bitmap.createBitmap(rawBitmap, 0, 0, width, height, matrix, true).also {
+            if (it !== rawBitmap) rawBitmap.recycle()
+        }
+    } else {
+        rawBitmap
+    }
+
+    val minForegroundPixels = (width * height * 0.02f).toInt()
+    val bounds = if (foregroundCount >= minForegroundPixels && maxX > minX && maxY > minY) {
+        val normLeft = minX.toFloat() / width
+        val normRight = maxX.toFloat() / width
+        val normTop = minY.toFloat() / height
+        val normBottom = maxY.toFloat() / height
+        val finalLeft = if (mirrorHorizontally) 1f - normRight else normLeft
+        val finalRight = if (mirrorHorizontally) 1f - normLeft else normRight
+        OrbitSubjectBounds(
+            centerX = (finalLeft + finalRight) * 0.5f,
+            centerY = (normTop + normBottom) * 0.5f,
+            width = max(0.1f, min(1f, finalRight - finalLeft)),
+            height = max(0.1f, min(1f, normBottom - normTop)),
+        )
+    } else {
+        null
+    }
+
+    return SegmentationResult(mask = orientedBitmap, subjectBounds = bounds)
+}

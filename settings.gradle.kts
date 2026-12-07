@@ -25,7 +25,7 @@ dependencyResolutionManagement {
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
-rootProject.name = "Auralis"
+rootProject.name = "Orbiters"
 
 include(":app")
 include(":core:auth")
@@ -37,6 +37,7 @@ include(":data")
 include(":desktopApp")
 include(":domain")
 include(":feature:browse")
+include(":feature:camera")
 include(":feature:home")
 include(":feature:player")
 include(":feature:library")

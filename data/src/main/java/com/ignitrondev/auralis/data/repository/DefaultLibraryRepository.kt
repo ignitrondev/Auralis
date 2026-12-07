@@ -25,6 +25,8 @@ class DefaultLibraryRepository @Inject constructor(
 
     override suspend fun isTrackLiked(trackId: String): Boolean = provider.isTrackLiked(trackId)
 
+    override suspend fun addTrackToPlaylist(playlistId: String, trackId: String) = provider.addTrackToPlaylist(playlistId, trackId)
+
     override suspend fun setTrackLiked(trackId: String, liked: Boolean) = provider.setTrackLiked(trackId, liked)
 
     override suspend fun setAlbumSaved(libraryPlaylistId: String, saved: Boolean) = provider.setAlbumSaved(libraryPlaylistId, saved)

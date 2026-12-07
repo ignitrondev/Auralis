@@ -8,11 +8,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.auralis.feature.home.navigation.HomeRoute
 import com.ignitrondev.auralis.feature.library.navigation.LibraryRoute
-import com.ignitrondev.auralis.feature.search.navigation.SearchRoute
 import com.ignitrondev.auralis.feature.settings.navigation.SettingsRoute
 import com.ignitrondev.auralis.feature.home.R as HomeR
 import com.ignitrondev.auralis.feature.library.R as LibraryR
-import com.ignitrondev.auralis.feature.search.R as SearchR
 import com.ignitrondev.auralis.feature.settings.R as SettingsR
 
 /**
@@ -26,7 +24,6 @@ enum class TopLevelDestination(
     val route: Any,
 ) {
     HOME(AuralisIcons.Home, HomeR.string.feature_home_title, HomeRoute),
-    SEARCH(AuralisIcons.Search, SearchR.string.feature_search_title, SearchRoute),
     LIBRARY(AuralisIcons.Library, LibraryR.string.feature_library_title, LibraryRoute),
     SETTINGS(AuralisIcons.Settings, SettingsR.string.feature_settings_title, SettingsRoute),
 }

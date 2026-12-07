@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ignitrondev.auralis.domain.auth.AuthRepository
 import com.ignitrondev.auralis.domain.auth.AuthState
+import com.ignitrondev.auralis.domain.model.LibraryCollection
+import com.ignitrondev.auralis.domain.model.MusicPlaylist
 import com.ignitrondev.auralis.domain.model.Lyrics
 import com.ignitrondev.auralis.domain.model.MusicTrack
 import com.ignitrondev.auralis.domain.player.PlayerController
@@ -46,7 +48,7 @@ data class LikeUiState(
     val pending: Boolean = false,
     val failed: Boolean = false,
 ) {
-    val visible: Boolean get() = trackId != null && liked != null
+    val visible: Boolean get() = trackId != null && (liked != null || failed)
 }
 
 /** The lyrics panel of Now Playing. */
@@ -70,6 +72,7 @@ class NowPlayingViewModel @Inject constructor(
     private val lyricsRepository: LyricsRepository,
     private val shareLinks: ShareLinks,
 ) : ViewModel() {
+    val account = auth.state
     val state: StateFlow<PlayerState> = player.state
 
     private val _like = MutableStateFlow(LikeUiState())
@@ -90,9 +93,9 @@ class NowPlayingViewModel @Inject constructor(
                 val liked = try {
                     library.isTrackLiked(trackId)
                 } catch (error: CatalogException) {
-                    null // Unknown: the button stays hidden rather than guessing.
+                    null
                 }
-                _like.update { if (it.trackId == trackId) it.copy(liked = liked) else it }
+                _like.update { if (it.trackId == trackId) it.copy(liked = liked, failed = liked == null) else it }
             }
         }
     }
@@ -135,7 +138,7 @@ class NowPlayingViewModel @Inject constructor(
     fun toggleLike() {
         val current = _like.value
         val trackId = current.trackId ?: return
-        val liked = current.liked ?: return
+        val liked = current.liked ?: return refreshLike()
         if (current.pending) return
         _like.value = current.copy(liked = !liked, pending = true, failed = false)
         viewModelScope.launch {
@@ -154,6 +157,24 @@ class NowPlayingViewModel @Inject constructor(
             }
         }
     }
+
+    suspend fun editablePlaylists(): List<MusicPlaylist> {
+        val playlists = mutableListOf<MusicPlaylist>()
+        val seen = mutableSetOf<String>()
+        var token: String? = null
+        do {
+            val page = library.collection(LibraryCollection.PLAYLISTS, token)
+            playlists += page.items.filterIsInstance<MusicPlaylist>().filter { it.editable }
+            token = page.nextPageToken
+            if (token != null && !seen.add(token)) {
+                throw CatalogException(CatalogException.Reason.UnexpectedResponse, "Repeated playlist page")
+            }
+        } while (token != null)
+        return playlists.distinctBy { it.id }
+    }
+
+    suspend fun addTrackToPlaylist(playlistId: String, trackId: String) =
+        library.addTrackToPlaylist(playlistId, trackId)
 
     fun togglePlayPause() = player.togglePlayPause()
 

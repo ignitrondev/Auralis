@@ -4,4 +4,6 @@
     <string name="core_designsystem_next_track">Next track</string>
     <string name="core_designsystem_open_player">Open player</string>
     <string name="core_designsystem_clear_search">Clear search</string>
+    <string name="core_designsystem_clear_query">Clear</string>
+    <string name="core_designsystem_close_search">Close search</string>
 </resources>

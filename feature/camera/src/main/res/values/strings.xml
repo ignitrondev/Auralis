@@ -1,0 +1,21 @@
+<resources>
+    <string name="feature_camera_title">Orbit Camera</string>
+    <string name="feature_camera_close">Close camera</string>
+    <string name="feature_camera_flip">Switch camera</string>
+    <string name="feature_camera_capture">Take photo</string>
+    <string name="feature_camera_permission_title">Camera access needed</string>
+    <string name="feature_camera_permission_body">Allow camera access to orbit your liked songs around you and capture photos.</string>
+    <string name="feature_camera_permission_allow">Allow camera</string>
+    <string name="feature_camera_permission_settings">Open settings</string>
+    <string name="feature_camera_sign_in_prompt">Sign in to orbit your liked songs</string>
+    <string name="feature_camera_sign_in_action">Sign in</string>
+    <string name="feature_camera_empty_liked">Like songs to see them orbit around you</string>
+    <string name="feature_camera_error_liked">Could not load liked songs</string>
+    <string name="feature_camera_retry">Retry</string>
+    <string name="feature_camera_loading_liked">Loading liked songs…</string>
+    <string name="feature_camera_orbiting_count">%1$d liked songs orbiting</string>
+    <string name="feature_camera_saved">Saved to Photos</string>
+    <string name="feature_camera_capture_failed">Could not save photo</string>
+    <string name="feature_camera_unavailable">Camera is unavailable on this device</string>
+    <string name="feature_camera_zoom_standard">1×</string>
+</resources>

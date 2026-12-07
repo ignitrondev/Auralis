@@ -45,7 +45,7 @@ class GitHubReleaseRepository @Inject constructor() : AppReleaseRepository {
     override suspend fun releases(): List<AppRelease> = withContext(Dispatchers.IO) {
         val response = client.get(RELEASES_URL) {
             header("Accept", "application/vnd.github+json")
-            header("User-Agent", "Auralis")
+            header("User-Agent", "Orbiters")
         }
         if (response.status.value !in 200..299) throw IOException("releases: HTTP ${response.status.value}")
         parseReleases(response.bodyAsText())
@@ -54,7 +54,7 @@ class GitHubReleaseRepository @Inject constructor() : AppReleaseRepository {
     internal companion object {
         const val RELEASES_URL = "https://api.github.com/repos/ignitrondev/Auralis/releases?per_page=30"
         private const val TIMEOUT_MS = 15_000L
-        private const val APK_PREFIX = "Auralis-"
+        private val apkPrefixes = listOf("Orbiters-", "Auralis-")
         private val json = Json { ignoreUnknownKeys = true }
 
         /**
@@ -74,7 +74,7 @@ class GitHubReleaseRepository @Inject constructor() : AppReleaseRepository {
                     .mapNotNull { it as? JsonObject }
                     .firstOrNull { asset ->
                         val name = asset.string("name").orEmpty()
-                        name.startsWith(APK_PREFIX, ignoreCase = true) && name.endsWith(".apk", ignoreCase = true)
+                        apkPrefixes.any { name.startsWith(it, ignoreCase = true) } && name.endsWith(".apk", ignoreCase = true)
                     }
                     ?.string("browser_download_url")
                 AppRelease(

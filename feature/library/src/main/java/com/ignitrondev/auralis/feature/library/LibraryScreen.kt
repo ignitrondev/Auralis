@@ -14,6 +14,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
+import com.ignitrondev.auralis.domain.model.ListeningStreak
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -54,9 +63,12 @@ fun LibraryDestination(
     onOpenCollection: (LibraryCollection) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = hiltViewModel(),
+    achievements: AchievementsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val streak by achievements.streak.collectAsStateWithLifecycle()
     LibraryScreen(
+        streak = streak,
         state = state,
         actions = actions,
         onSignIn = onSignIn,
@@ -74,6 +86,7 @@ fun LibraryScreen(
     onRetry: () -> Unit,
     onOpenCollection: (LibraryCollection) -> Unit,
     modifier: Modifier = Modifier,
+    streak: ListeningStreak = ListeningStreak(),
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Column(modifier = modifier.fillMaxSize().padding(top = top + AuralisTheme.spacing.xl)) {
@@ -85,6 +98,7 @@ fun LibraryScreen(
                 .padding(horizontal = AuralisTheme.spacing.screenGutter)
                 .semantics { heading() },
         )
+        Achievements(streak)
         when (state) {
             CatalogUiState.Loading -> LoadingState()
             is CatalogUiState.Error -> if (state.reason == CatalogException.Reason.SignInRequired) {
@@ -96,6 +110,38 @@ fun LibraryScreen(
             }
             is CatalogUiState.Content -> LibraryContentList(content = state.data, actions = actions, onOpenCollection = onOpenCollection)
         }
+    }
+}
+
+@Composable
+private fun Achievements(streak: ListeningStreak) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val current = pluralStringResource(R.plurals.feature_library_streak, streak.current, streak.current)
+    GlassButton(
+        text = stringResource(R.string.feature_library_achievement_summary, current),
+        onClick = { open = true },
+        modifier = Modifier.padding(horizontal = AuralisTheme.spacing.screenGutter, vertical = AuralisTheme.spacing.sm),
+    )
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(stringResource(R.string.feature_library_achievements)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(current)
+                    Text(pluralStringResource(R.plurals.feature_library_best_streak, streak.best, streak.best))
+                    Text(stringResource(R.string.feature_library_streak_rule), modifier = Modifier.padding(vertical = AuralisTheme.spacing.md))
+                    ListeningStreak.milestones.forEach { goal ->
+                        val label = pluralStringResource(R.plurals.feature_library_streak, goal, goal)
+                        val status = if (streak.best >= goal) R.string.feature_library_badge_unlocked else R.string.feature_library_badge_locked
+                        Text(stringResource(status, label), modifier = Modifier.padding(vertical = AuralisTheme.spacing.xs))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { open = false }) { Text(stringResource(android.R.string.ok)) }
+            },
+        )
     }
 }
 

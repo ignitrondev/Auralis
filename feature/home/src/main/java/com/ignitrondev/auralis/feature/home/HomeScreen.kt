@@ -71,6 +71,7 @@ import com.ignitrondev.auralis.core.designsystem.R as DesignR
 fun HomeDestination(
     actions: CatalogActions,
     onOpenSettings: () -> Unit,
+    onOpenCamera: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -82,6 +83,7 @@ fun HomeDestination(
         onSelectMood = viewModel::selectMood,
         onTogglePlay = viewModel::togglePlayPause,
         onOpenSettings = onOpenSettings,
+        onOpenCamera = onOpenCamera,
         modifier = modifier,
     )
 }
@@ -98,6 +100,7 @@ fun HomeScreen(
     onSelectMood: (Mood) -> Unit,
     onTogglePlay: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCamera: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val spacing = AuralisTheme.spacing
@@ -114,6 +117,7 @@ fun HomeScreen(
                 onSelectMood = onSelectMood,
                 onTogglePlay = onTogglePlay,
                 onOpenSettings = onOpenSettings,
+                onOpenCamera = onOpenCamera,
             )
         }
         when (val feed = state.feed) {
@@ -153,6 +157,7 @@ private fun TopGroup(
     onSelectMood: (Mood) -> Unit,
     onTogglePlay: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCamera: () -> Unit,
 ) {
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
@@ -181,7 +186,7 @@ private fun TopGroup(
             modifier = Modifier.padding(top = topInset + spacing.xl),
             verticalArrangement = Arrangement.spacedBy(spacing.lg),
         ) {
-            Header(playing != null, state.accountInitial, onOpenSettings)
+            Header(playing != null, state.accountInitial, onOpenSettings, onOpenCamera)
             if (state.moods.isNotEmpty()) MoodChips(state.moods, state.selectedMood, onSelectMood)
             if (playing != null) ContinueCard(playing, onTogglePlay)
         }
@@ -189,7 +194,12 @@ private fun TopGroup(
 }
 
 @Composable
-private fun Header(hasPlayer: Boolean, initial: String?, onOpenSettings: () -> Unit) {
+private fun Header(
+    hasPlayer: Boolean,
+    initial: String?,
+    onOpenSettings: () -> Unit,
+    onOpenCamera: () -> Unit,
+) {
     val spacing = AuralisTheme.spacing
     val greeting = stringResource(
         when (LocalTime.now().hour) {
@@ -218,17 +228,23 @@ private fun Header(hasPlayer: Boolean, initial: String?, onOpenSettings: () -> U
                 color = AuralisTheme.colors.contentSecondary,
             )
         }
-        // Account: the initial when signed in, the settings icon otherwise. Opens Settings.
-        GlassIconButton(
-            icon = AuralisIcons.Settings,
-            contentDescription = stringResource(R.string.feature_home_account),
-            onClick = onOpenSettings,
-            content = initial?.let { letter ->
-                {
-                    Text(text = letter, style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
-                }
-            },
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            GlassIconButton(
+                icon = AuralisIcons.Camera,
+                contentDescription = stringResource(R.string.feature_home_camera),
+                onClick = onOpenCamera,
+            )
+            GlassIconButton(
+                icon = AuralisIcons.Settings,
+                contentDescription = stringResource(R.string.feature_home_account),
+                onClick = onOpenSettings,
+                content = initial?.let { letter ->
+                    {
+                        Text(text = letter, style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
+                    }
+                },
+            )
+        }
     }
 }
 

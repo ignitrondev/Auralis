@@ -153,6 +153,7 @@ internal fun JsonObject.responsiveListItem(
                 subtitle = groups.drop(1).joinToString(SEPARATOR) { group -> group.joinToString("") { it.str("text").orEmpty() } }.ifBlank { null },
             )
             PageType.PLAYLIST -> MusicPlaylist(
+                editable = hasPlaylistEditAction(),
                 id = target.id,
                 sourceId = SOURCE_ID,
                 title = title,
@@ -195,6 +196,13 @@ internal fun JsonObject.responsiveListItem(
     )
 }
 
+private fun JsonObject.hasPlaylistEditAction(): Boolean {
+    val menu = obj("menu") ?: return false
+    return menu.findObjects("icon").any { it.str("iconType") in setOf("EDIT", "EDIT_NOTE") } ||
+        menu.findObjects("playlistEditEndpoint").any { it.str("playlistId") != null } ||
+        menu.findObjects("editPlaylistEndpoint").isNotEmpty()
+}
+
 /** Converts a `musicTwoRowItemRenderer` (carousel cards on home and artist pages). */
 internal fun JsonObject.twoRowItem(): CatalogItem? {
     val title = obj("title").text() ?: return null
@@ -224,6 +232,7 @@ internal fun JsonObject.twoRowItem(): CatalogItem? {
                 subtitle = obj("subtitle").text(),
             )
             PageType.PLAYLIST -> MusicPlaylist(
+                editable = hasPlaylistEditAction(),
                 id = target.id,
                 sourceId = SOURCE_ID,
                 title = title,

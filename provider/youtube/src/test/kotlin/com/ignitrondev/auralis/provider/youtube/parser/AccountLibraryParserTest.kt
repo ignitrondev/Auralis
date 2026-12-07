@@ -5,6 +5,7 @@ package com.ignitrondev.auralis.provider.youtube.parser
 
 import com.ignitrondev.auralis.domain.model.LibraryCollection
 import com.ignitrondev.auralis.domain.model.MusicAlbum
+import com.ignitrondev.auralis.domain.model.MusicPlaylist
 import com.ignitrondev.auralis.domain.model.MusicArtist
 import com.ignitrondev.auralis.provider.youtube.InnerTubeSession
 import kotlinx.serialization.json.JsonObject
@@ -112,6 +113,30 @@ class AccountLibraryParserTest {
     @Test(expected = UnexpectedResponseException::class)
     fun aViewModelForAnotherTrackIsNotUsed() {
         LikeStatusParser.isLiked("song00000A1", viewModelResponse("otherTrack1", "LIKE", updatedStatus = null))
+    }
+
+    @Test
+    fun missingLegacyStatusFallsThroughToTheOverlayForTheSameTrack() {
+        val overlay = viewModelResponse("song00000A1", "LIKE", updatedStatus = null)
+        val button = InnerTubeSession.json.parseToJsonElement(
+            """{"target":{"videoId":"song00000A1"}}""",
+        )
+        assertTrue(LikeStatusParser.isLiked("song00000A1", JsonObject(overlay + ("likeButtonRenderer" to button))))
+    }
+
+    @Test
+    fun onlyPlaylistCardsWithEditingControlsAreMarkedEditable() {
+        fun playlist(icon: String): MusicPlaylist {
+            val card = InnerTubeSession.json.parseToJsonElement(
+                """{"title":{"runs":[{"text":"Mix"}]},
+                    "navigationEndpoint":{"browseEndpoint":{"browseId":"VLPLexample","browseEndpointContextSupportedConfigs":{
+                      "browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_PLAYLIST"}}}},
+                    "menu":{"menuRenderer":{"items":[{"menuNavigationItemRenderer":{"icon":{"iconType":"$icon"}}}]}}}""",
+            ).jsonObject
+            return card.twoRowItem() as MusicPlaylist
+        }
+        assertTrue(playlist("EDIT").editable)
+        assertFalse(playlist("SHARE").editable)
     }
 
     private fun albumCard(id: String) =

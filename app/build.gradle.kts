@@ -17,7 +17,7 @@ val releaseKeyPassword = providers.gradleProperty("auralisReleaseKeyPassword")
     .orElse(providers.environmentVariable("ANDROID_KEY_PASSWORD"))
     .orNull
 val releaseVersionCode = providers.gradleProperty("auralisVersionCode").orElse("1").get().toInt()
-val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("0.1.0").get()
+val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("3.1.1").get()
 
 android {
     namespace = "com.ignitrondev.auralis"
@@ -69,6 +69,7 @@ dependencies {
     implementation(projects.provider.botguard)
     implementation(projects.core.ui)
     implementation(projects.feature.browse)
+    implementation(projects.feature.camera)
     implementation(projects.feature.home)
     implementation(projects.feature.player)
     implementation(projects.feature.library)

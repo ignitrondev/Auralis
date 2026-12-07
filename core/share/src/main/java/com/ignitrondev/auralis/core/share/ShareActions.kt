@@ -59,9 +59,9 @@ internal object ShareActions {
     }
 
     fun copyLink(context: Context, link: String) {
-        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Auralis", link))
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Orbiters", link))
     }
 
     private const val SHARE_DIR = "share"
-    private const val FILE_NAME = "auralis-share.png"
+    private const val FILE_NAME = "orbiters-share.png"
 }

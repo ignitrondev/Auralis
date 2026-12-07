@@ -2,11 +2,11 @@
     <string name="feature_settings_title">Settings</string>
     <string name="feature_settings_account">Account</string>
     <string name="feature_settings_checking_account">Checking your account…</string>
-    <string name="feature_settings_signed_out">Not signed in. Sign in to play music when YouTube asks for an account, and to see your library and liked music. Auralis never sees your password.</string>
+    <string name="feature_settings_signed_out">Not signed in. Sign in to play music when YouTube asks for an account, and to see your library and liked music. Orbiters never sees your password.</string>
     <string name="feature_settings_session_expired">Your YouTube Music session ended. Sign in again to keep playing.</string>
     <string name="feature_settings_sign_in">Sign in</string>
     <string name="feature_settings_sign_in_title">Sign in with Google</string>
-    <string name="feature_settings_sign_in_note">On Google\'s own page. Auralis never sees your password.</string>
+    <string name="feature_settings_sign_in_note">On Google\'s own page. Orbiters never sees your password.</string>
     <string name="feature_settings_sign_in_offline">Couldn\'t load Google\'s sign-in page. Check your connection.</string>
     <string name="feature_settings_sign_in_again">Sign in again</string>
     <string name="feature_settings_sign_out">Sign out</string>
@@ -15,10 +15,10 @@
     <string name="feature_settings_privacy">Your session is stored encrypted on this device only and is removed when you sign out.</string>
     <string name="feature_settings_updates">Updates</string>
     <string name="feature_settings_check_for_updates">Check for updates</string>
-    <string name="feature_settings_installed_version">Auralis %1$s</string>
+    <string name="feature_settings_installed_version">Orbiters %1$s</string>
     <string name="feature_settings_checking_updates">Checking for updates…</string>
     <string name="feature_settings_up_to_date">You have the latest version.</string>
-    <string name="feature_settings_update_available">Auralis %1$s is available.</string>
+    <string name="feature_settings_update_available">Orbiters %1$s is available.</string>
     <string name="feature_settings_update_failed">Couldn\'t check for updates. Check your connection and try again.</string>
     <string name="feature_settings_download_update">Download update</string>
     <string name="feature_settings_release_notes">What\'s new</string>
@@ -30,8 +30,8 @@
     <string name="feature_settings_whats_new_installed">Installed</string>
     <string name="feature_settings_whats_new_pre_release">Pre-release</string>
     <string name="feature_settings_whats_new_release">Release</string>
-    <string name="feature_settings_whats_new_ignitetunes">Versions 1.0.0 and 1.1.0 were IgniteTunes, the app Auralis replaces. Their releases stay on GitHub.</string>
-    <string name="feature_settings_update_auto_check">Auralis checks GitHub for a new version when it opens, at most twice a day. Nothing about you is sent.</string>
+    <string name="feature_settings_whats_new_ignitetunes">Versions 1.0.0 and 1.1.0 were IgniteTunes, the app Orbiters replaces. Their releases stay on GitHub.</string>
+    <string name="feature_settings_update_auto_check">Orbiters checks GitHub for a new version when it opens, at most twice a day. Nothing about you is sent.</string>
     <string name="feature_settings_now_playing">Now playing</string>
     <string name="feature_settings_previous_track">Previous track</string>
     <string name="feature_settings_share_song">Share</string>

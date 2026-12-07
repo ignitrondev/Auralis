@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100" role="img" aria-label="Orbiters">
+  <rect width="100" height="100" rx="22" fill="#000"/>
+  <g fill="none" stroke="#62DEFF" stroke-width="2.6">
+    <path d="M12,50a38,14 0,1 0,76 0a38,14 0,1 0,-76 0z" transform="rotate(35 50 50)"/>
+    <path d="M12,50a38,14 0,1 0,76 0a38,14 0,1 0,-76 0z" transform="rotate(-35 50 50)"/>
+    <path d="M44,50v6 M50,43v13 M56,47v9" stroke-width="3.8" stroke-linecap="round"/>
+  </g>
+  <path d="M73,27a3,3 0,1 0,6 0a3,3 0,1 0,-6 0z" fill="#62DEFF"/>
+</svg>

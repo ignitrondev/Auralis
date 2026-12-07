@@ -33,6 +33,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +46,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,6 +90,10 @@ import com.ignitrondev.auralis.core.ui.formatDuration
 import com.ignitrondev.auralis.domain.model.MusicTrack
 import com.ignitrondev.auralis.domain.player.PlayerState
 import com.ignitrondev.auralis.domain.player.RepeatMode
+import com.ignitrondev.auralis.domain.auth.AuthState
+import com.ignitrondev.auralis.domain.model.MusicPlaylist
+import com.ignitrondev.auralis.domain.repository.CatalogException
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.ui.text.intl.Locale
 
@@ -125,6 +135,14 @@ fun NowPlayingScreen(
     val motion = AuralisTheme.motion
     val spacing = AuralisTheme.spacing
     val lyrics = (lyricsState as? LyricsUiState.Shown)?.lyrics
+
+    val account by viewModel.account.collectAsStateWithLifecycle()
+    var choosingPlaylist by remember(track.id, account) { mutableStateOf(false) }
+    if (choosingPlaylist && account is AuthState.SignedIn) {
+        key(track.id, account) {
+            PlaylistPicker(track.id, viewModel, onDismiss = { choosingPlaylist = false })
+        }
+    }
 
     var sharing by remember { mutableStateOf(false) }
     if (sharing) {
@@ -193,6 +211,7 @@ fun NowPlayingScreen(
                         TopBar(
                             onCollapse = onCollapse,
                             like = like,
+                            onAddToPlaylist = if (account is AuthState.SignedIn) ({ choosingPlaylist = true }) else null,
                             onToggleLike = viewModel::toggleLike,
                             onShare = { sharing = true },
                             modifier = Modifier.graphicsLayer { alpha = 1f - expand() },
@@ -290,28 +309,87 @@ fun NowPlayingScreen(
 }
 
 @Composable
+private fun PlaylistPicker(trackId: String, viewModel: NowPlayingViewModel, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var choices by remember { mutableStateOf<List<MusicPlaylist>?>(null) }
+    var failure by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        failure = false
+        try {
+            choices = viewModel.editablePlaylists()
+        } catch (error: CatalogException) {
+            failure = true
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(stringResource(R.string.feature_player_add_playlist)) },
+        text = {
+            Column {
+                when {
+                    failure -> Text(stringResource(R.string.feature_player_playlist_failed))
+                    choices == null -> Text(stringResource(R.string.feature_player_loading_playlists))
+                    choices?.isEmpty() == true -> Text(stringResource(R.string.feature_player_no_playlists))
+                }
+                LazyColumn {
+                    items(choices.orEmpty(), key = { it.id }) { playlist ->
+                        TextButton(enabled = !saving, onClick = {
+                            if (!saving) {
+                                saving = true
+                                failure = false
+                                scope.launch {
+                                    try {
+                                        viewModel.addTrackToPlaylist(playlist.id, trackId)
+                                        onDismiss()
+                                    } catch (error: CatalogException) {
+                                        failure = true
+                                    } finally {
+                                        saving = false
+                                    }
+                                }
+                            }
+                        }) { Text(playlist.title) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (choices == null && failure) {
+                TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.feature_player_lyrics_retry)) }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+        },
+    )
+}
+
+@Composable
 private fun TopBar(
     onCollapse: () -> Unit,
     like: LikeUiState,
+    onAddToPlaylist: (() -> Unit)?,
     onToggleLike: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
+    Row(modifier = modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         GlassIconButton(
             icon = AuralisIcons.Collapse,
             contentDescription = stringResource(R.string.feature_player_collapse),
             onClick = onCollapse,
-            modifier = Modifier.align(Alignment.CenterStart),
         )
         Text(
             text = stringResource(R.string.feature_player_now_playing).toUpperCase(Locale.current),
             style = AuralisTheme.typography.labelSmall,
             color = AuralisTheme.colors.contentSecondary,
-            modifier = Modifier.align(Alignment.Center),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = AuralisTheme.spacing.sm),
         )
         Row(
-            modifier = Modifier.align(Alignment.CenterEnd),
             horizontalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.sm),
         ) {
             GlassIconButton(
@@ -319,12 +397,19 @@ private fun TopBar(
                 contentDescription = stringResource(R.string.feature_player_share),
                 onClick = onShare,
             )
+            if (onAddToPlaylist != null) {
+                GlassIconButton(
+                    icon = AuralisIcons.Add,
+                    contentDescription = stringResource(R.string.feature_player_add_playlist),
+                    onClick = onAddToPlaylist,
+                )
+            }
             if (like.visible) {
                 val liked = like.liked == true
                 // Liked is shown by shape (filled or outline), never by colour (spec 8.2.1).
                 GlassIconButton(
-                    icon = if (liked) AuralisIcons.Liked else AuralisIcons.NotLiked,
-                    contentDescription = stringResource(if (liked) R.string.feature_player_unlike else R.string.feature_player_like),
+                    icon = if (like.liked == null) AuralisIcons.Retry else if (liked) AuralisIcons.Liked else AuralisIcons.NotLiked,
+                    contentDescription = stringResource(if (like.liked == null) R.string.feature_player_like_retry else if (liked) R.string.feature_player_unlike else R.string.feature_player_like),
                     onClick = onToggleLike,
                     enabled = !like.pending,
                 )

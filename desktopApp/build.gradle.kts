@@ -35,15 +35,16 @@ compose.desktop {
     application {
         mainClass = "com.ignitrondev.auralis.desktop.MainKt"
         nativeDistributions {
-            packageName = "Auralis"
+            packageName = "Orbiters"
             // The release workflow passes the tag's version; an MSI version is three numbers.
-            packageVersion = providers.gradleProperty("auralisDesktopVersion").getOrElse("2.1.0")
+            packageVersion = providers.gradleProperty("auralisDesktopVersion").getOrElse("3.1.1")
             // The whole Java runtime. The tool that guesses the needed modules misses java.net.http,
             // which the network client loads, and a missing module only fails once the app runs.
             includeAllModules = true
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi)
             windows {
-                menuGroup = "Auralis"
+                iconFile.set(project.file("src/main/resources/orbiters.ico"))
+                menuGroup = "Orbiters"
                 upgradeUuid = "c87975fc-519a-4f7a-b93f-19d8a535cf53"
             }
         }

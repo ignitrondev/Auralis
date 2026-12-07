@@ -13,4 +13,17 @@
     <string name="feature_library_history_empty">Nothing played yet. Songs you play on YouTube Music show up here.</string>
     <string name="feature_library_sign_in_message">Sign in to YouTube Music to see your playlists, albums, artists, liked music and what you have been listening to.</string>
     <string name="feature_library_sign_in">Sign in</string>
+    <string name="feature_library_achievements">Achievements</string>
+    <string name="feature_library_achievement_summary">Achievements · %1$s</string>
+    <string name="feature_library_streak_rule">Play music on this device each day to grow your streak. Unlocked badges are yours to keep.</string>
+    <string name="feature_library_badge_unlocked">%1$s · Unlocked</string>
+    <string name="feature_library_badge_locked">%1$s · Locked</string>
+    <plurals name="feature_library_streak">
+        <item quantity="one">%d day streak</item>
+        <item quantity="other">%d day streak</item>
+    </plurals>
+    <plurals name="feature_library_best_streak">
+        <item quantity="one">Personal best · %d day</item>
+        <item quantity="other">Personal best · %d days</item>
+    </plurals>
 </resources>

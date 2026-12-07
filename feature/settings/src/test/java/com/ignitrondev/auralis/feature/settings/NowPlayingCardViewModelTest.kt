@@ -66,6 +66,7 @@ class NowPlayingCardViewModelTest {
             write?.await()
             if (liked) this.liked += trackId else this.liked -= trackId
         }
+        override suspend fun addTrackToPlaylist(playlistId: String, trackId: String) = error("unused")
         override suspend fun setAlbumSaved(libraryPlaylistId: String, saved: Boolean) = error("unused")
     }
 

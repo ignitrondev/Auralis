@@ -11,13 +11,13 @@
         <activity
             android:name=".debug.DesignSystemGalleryActivity"
             android:exported="true"
-            android:label="Auralis design system" />
+            android:label="Orbiters design system" />
         <!-- Debug builds only: playback diagnostics with its own launcher icon, so it can run
              on mobile data without adb. -->
         <activity
             android:name=".debug.PlaybackDiagnosticsActivity"
             android:exported="true"
-            android:label="Auralis Diagnostics">
+            android:label="Orbiters Diagnostics">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

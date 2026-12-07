@@ -43,6 +43,7 @@ import com.ignitrondev.auralis.provider.youtube.parser.arr
 import com.ignitrondev.auralis.provider.youtube.parser.largestThumbnail
 import com.ignitrondev.auralis.provider.youtube.parser.obj
 import com.ignitrondev.auralis.provider.youtube.parser.path
+import com.ignitrondev.auralis.provider.youtube.parser.str
 import com.ignitrondev.auralis.provider.youtube.parser.text
 import com.metrolist.innertubex.InnerTubeHttpException
 import com.metrolist.innertubex.InnerTubeLogger
@@ -121,7 +122,24 @@ class YouTubeMusicProvider internal constructor(
     }
 
     override suspend fun album(id: String): AlbumDetail = request("album") {
-        AlbumParser.parse(id, browse(id))
+        val root = browse(id)
+        val album = AlbumParser.parse(id, root)
+        val shelves = AlbumParser.shelves(root)
+        if (shelves.none { AlbumParser.nextToken(it) != null }) return@request album
+        val tracks = mutableListOf<MusicTrack>()
+        for (shelf in shelves) {
+            tracks += AlbumParser.tracks(shelf, album.album)
+            val seen = mutableSetOf<String>()
+            var token = AlbumParser.nextToken(shelf)
+            while (token != null) {
+                if (!seen.add(token)) throw UnexpectedResponseException("album: repeated continuation")
+                val response = session.innerTube.browse(MUSIC_CLIENT, browseId = null, continuation = token).toJson("album")
+                val page = AlbumParser.continuation(response)
+                tracks += AlbumParser.tracks(page, album.album)
+                token = AlbumParser.nextToken(page)
+            }
+        }
+        album.copy(tracks = tracks)
     }
 
     override suspend fun artist(id: String): ArtistDetail = request("artist") {
@@ -161,6 +179,18 @@ class YouTubeMusicProvider internal constructor(
             if (liked) session.innerTube.likeVideo(MUSIC_CLIENT, trackId) else session.innerTube.unlikeVideo(MUSIC_CLIENT, trackId)
         }
         response.requireSuccess("like")
+    }
+
+    override suspend fun addTrackToPlaylist(playlistId: String, trackId: String) = request("add to playlist") {
+        requireSession("add to playlist")
+        val result = rejectedSessionAware("add to playlist") {
+            session.innerTube.addToPlaylist(MUSIC_CLIENT, playlistId.removePrefix("VL"), trackId)
+        }.toJson("add to playlist")
+        val status = result.str("status")
+        val confirmed = status?.let { it == "STATUS_SUCCEEDED" } ?: (result.arr("playlistEditResults")?.isNotEmpty() == true)
+        if (!confirmed) {
+            throw UnexpectedResponseException("playlist edit was not confirmed")
+        }
     }
 
     override suspend fun setAlbumSaved(libraryPlaylistId: String, saved: Boolean) = request("save album") {

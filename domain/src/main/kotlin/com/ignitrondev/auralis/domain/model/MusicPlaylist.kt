@@ -16,4 +16,5 @@ data class MusicPlaylist(
     val author: String?,
     val artworkUri: String?,
     val subtitle: String? = null,
+    val editable: Boolean = false,
 ) : CatalogItem

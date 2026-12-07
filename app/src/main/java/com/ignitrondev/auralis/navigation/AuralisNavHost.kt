@@ -3,12 +3,14 @@
  */
 package com.ignitrondev.auralis.navigation
 
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.navOptions
@@ -20,10 +22,14 @@ import com.ignitrondev.auralis.feature.browse.navigation.browseScreens
 import com.ignitrondev.auralis.feature.browse.navigation.navigateToAlbum
 import com.ignitrondev.auralis.feature.browse.navigation.navigateToArtist
 import com.ignitrondev.auralis.feature.browse.navigation.navigateToPlaylist
+import com.ignitrondev.auralis.feature.camera.navigation.OrbitCameraRoute
+import com.ignitrondev.auralis.feature.camera.navigation.navigateToOrbitCamera
+import com.ignitrondev.auralis.feature.camera.navigation.orbitCameraScreen
 import com.ignitrondev.auralis.feature.home.navigation.HomeRoute
 import com.ignitrondev.auralis.feature.home.navigation.homeScreen
 import com.ignitrondev.auralis.feature.library.navigation.navigateToLibraryCollection
 import com.ignitrondev.auralis.feature.library.navigation.libraryScreen
+import com.ignitrondev.auralis.feature.search.navigation.SearchRoute
 import com.ignitrondev.auralis.feature.search.navigation.searchScreen
 import com.ignitrondev.auralis.feature.settings.navigation.navigateToSettings
 import com.ignitrondev.auralis.feature.settings.navigation.navigateToSignIn
@@ -34,6 +40,8 @@ import com.ignitrondev.auralis.feature.settings.navigation.settingsScreen
 fun AuralisNavHost(
     navController: NavHostController,
     player: PlayerController,
+    searchPillModifier: @Composable AnimatedVisibilityScope.() -> Modifier,
+    searchIconModifier: @Composable AnimatedVisibilityScope.() -> Modifier,
     modifier: Modifier = Modifier,
 ) {
     // Feature modules never depend on each other: the app tells them where items lead.
@@ -59,7 +67,6 @@ fun AuralisNavHost(
         homeScreen(
             actions,
             onOpenSettings = {
-                // Same as tapping the Settings tab: one copy of each tab, state saved and restored.
                 navController.navigateToSettings(
                     navOptions {
                         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -68,8 +75,26 @@ fun AuralisNavHost(
                     },
                 )
             },
+            onOpenCamera = {
+                navController.navigateToOrbitCamera(navOptions { launchSingleTop = true })
+            },
         )
-        searchScreen(actions)
+        orbitCameraScreen(
+            onClose = {
+                if (navController.currentDestination?.hasRoute<OrbitCameraRoute>() == true) {
+                    navController.popBackStack()
+                }
+            },
+            onSignIn = navController::navigateToSignIn,
+        )
+        searchScreen(
+            actions = actions,
+            onClose = {
+                if (navController.currentDestination?.hasRoute<SearchRoute>() == true) navController.popBackStack()
+            },
+            pillModifier = searchPillModifier,
+            iconModifier = searchIconModifier,
+        )
         libraryScreen(
             actions,
             onSignIn = navController::navigateToSignIn,

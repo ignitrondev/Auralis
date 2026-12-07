@@ -93,6 +93,7 @@ fun GlassIconButton(
     enabled: Boolean = true,
     selected: Boolean = false,
     size: Dp = ControlHeight,
+    style: GlassStyle = GlassStyle.Standard,
     content: (@Composable () -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -102,6 +103,7 @@ fun GlassIconButton(
             .size(size)
             .pressScale(interactionSource),
         shape = AuralisTheme.shapes.capsule,
+        style = style,
     ) {
         Box(
             modifier = Modifier

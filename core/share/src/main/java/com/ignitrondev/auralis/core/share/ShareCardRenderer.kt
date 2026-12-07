@@ -11,7 +11,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -43,7 +42,7 @@ object ShareCardRenderer {
         val fonts = Fonts.load(context)
         drawBackground(canvas, artwork)
         if (card.isLyrics) drawLyricsCard(canvas, card, artwork, fonts) else drawItemCard(canvas, card, artwork, fonts)
-        drawMark(canvas, fonts)
+        drawMark(context, canvas, fonts)
         return bitmap
     }
 
@@ -155,31 +154,18 @@ object ShareCardRenderer {
         canvas.drawRoundRect(bounds, radius, radius, paint)
     }
 
-    /** The Arch mark (spec 8.5, 120-unit grid) and the wordmark, centred at the bottom. */
-    private fun drawMark(canvas: Canvas, fonts: Fonts) {
+    private fun drawMark(context: Context, canvas: Canvas, fonts: Fonts) {
         val markSize = 64f
         val wordPaint = textPaint(fonts.display, 44f, Color.argb(0xE6, 0xFF, 0xFF, 0xFF))
-        val word = "Auralis"
+        val word = "Orbiters"
         val wordWidth = wordPaint.measureText(word)
         val gap = 20f
         val total = markSize + gap + wordWidth
         val left = (WIDTH - total) / 2
         val top = HEIGHT - 150f - markSize
-        val unit = markSize / 120f
-        val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
-            style = Paint.Style.STROKE
-            strokeWidth = 13f * unit
-            strokeCap = Paint.Cap.ROUND
-        }
-        val arch = Path().apply {
-            moveTo(left + 32 * unit, top + 92 * unit)
-            lineTo(left + 32 * unit, top + 60 * unit)
-            arcTo(RectF(left + 32 * unit, top + 32 * unit, left + 88 * unit, top + 88 * unit), 180f, 180f)
-            lineTo(left + 88 * unit, top + 92 * unit)
-        }
-        canvas.drawPath(arch, markPaint)
-        canvas.drawCircle(left + 60 * unit, top + 66 * unit, 8 * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = markPaint.color })
+        val mark = requireNotNull(context.getDrawable(DesignR.drawable.orbiters_mark))
+        mark.setBounds(left.toInt(), top.toInt(), (left + markSize).toInt(), (top + markSize).toInt())
+        mark.draw(canvas)
         val baseline = top + markSize / 2 - (wordPaint.descent() + wordPaint.ascent()) / 2
         canvas.drawText(word, left + markSize + gap, baseline, wordPaint)
     }
