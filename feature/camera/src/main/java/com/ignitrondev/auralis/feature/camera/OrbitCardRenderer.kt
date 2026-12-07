@@ -1,0 +1,216 @@
+package com.ignitrondev.auralis.feature.camera
+
+import android.graphics.Bitmap
+import android.graphics.Camera
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
+import kotlin.math.max
+import kotlin.math.min
+
+class OrbitCardRenderer {
+
+    private val camera = Camera()
+    private val cardMatrix = Matrix()
+    private val maskMatrix = Matrix()
+    private val clipPath = Path()
+    private val cardRect = RectF()
+    private val artworkRect = RectF()
+    private val artworkSrcRect = Rect()
+
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(120, 0, 0, 0)
+        style = Paint.Style.FILL
+    }
+
+    private val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(214, 20, 20, 24)
+        style = Paint.Style.FILL
+    }
+
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(95, 255, 255, 255)
+        style = Paint.Style.STROKE
+    }
+
+    private val placeholderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(255, 42, 42, 48)
+        style = Paint.Style.FILL
+    }
+
+    private val artworkPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+
+    private val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(200, 215, 215, 222)
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    }
+
+    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+    }
+
+    fun drawOrbitScene(
+        canvas: Canvas,
+        cards: List<OrbitCardSpec>,
+        artworks: Map<String, Bitmap>,
+        placements: List<OrbitCardPlacement>,
+        subjectMask: Bitmap?,
+    ) {
+        if (cards.isEmpty() || placements.isEmpty()) return
+
+        val baseCardWidth = (min(canvas.width, canvas.height) * 0.30f).coerceIn(140f, 440f)
+        val baseCardHeight = baseCardWidth * 1.24f
+
+        val behind = placements.filter { it.isBehindSubject }
+        val inFront = placements.filterNot { it.isBehindSubject }
+
+        if (behind.isNotEmpty()) {
+            val layer = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
+            for (placement in behind) {
+                val card = cards.getOrNull(placement.index) ?: continue
+                drawCard(canvas, card, artworks[card.trackId], placement, baseCardWidth, baseCardHeight)
+            }
+            if (subjectMask != null && !subjectMask.isRecycled) {
+                drawCenterCropMask(canvas, subjectMask)
+            }
+            canvas.restoreToCount(layer)
+        }
+
+        for (placement in inFront) {
+            val card = cards.getOrNull(placement.index) ?: continue
+            drawCard(canvas, card, artworks[card.trackId], placement, baseCardWidth, baseCardHeight)
+        }
+    }
+
+    private fun drawCenterCropMask(canvas: Canvas, mask: Bitmap) {
+        val viewW = canvas.width.toFloat()
+        val viewH = canvas.height.toFloat()
+        val maskW = mask.width.toFloat()
+        val maskH = mask.height.toFloat()
+        if (maskW <= 0f || maskH <= 0f) return
+
+        val scale = max(viewW / maskW, viewH / maskH)
+        val dx = (viewW - maskW * scale) * 0.5f
+        val dy = (viewH - maskH * scale) * 0.5f
+
+        maskMatrix.reset()
+        maskMatrix.setScale(scale, scale)
+        maskMatrix.postTranslate(dx, dy)
+        canvas.drawBitmap(mask, maskMatrix, maskPaint)
+    }
+
+    private fun drawCard(
+        canvas: Canvas,
+        card: OrbitCardSpec,
+        artwork: Bitmap?,
+        placement: OrbitCardPlacement,
+        baseWidth: Float,
+        baseHeight: Float,
+    ) {
+        val width = baseWidth * placement.scale
+        val height = baseHeight * placement.scale
+        val halfW = width * 0.5f
+        val halfH = height * 0.5f
+        val cornerRadius = width * 0.14f
+        val padding = width * 0.08f
+        val alphaInt = (placement.alpha * 255f).toInt().coerceIn(0, 255)
+
+        canvas.save()
+
+        camera.save()
+        camera.setLocation(0f, 0f, -12f)
+        camera.rotateY(placement.rotationYDeg)
+        camera.rotateZ(placement.rotationZDeg)
+        camera.getMatrix(cardMatrix)
+        camera.restore()
+
+        cardMatrix.postTranslate(placement.centerX, placement.centerY)
+        canvas.concat(cardMatrix)
+
+        cardRect.set(-halfW, -halfH, halfW, halfH)
+
+        shadowPaint.alpha = (110 * placement.alpha).toInt().coerceIn(0, 255)
+        canvas.save()
+        canvas.translate(0f, height * 0.035f)
+        canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, shadowPaint)
+        canvas.restore()
+
+        surfacePaint.alpha = (214 * placement.alpha).toInt().coerceIn(0, 255)
+        canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, surfacePaint)
+
+        highlightPaint.shader = LinearGradient(
+            -halfW,
+            -halfH,
+            halfW,
+            halfH,
+            Color.argb((42 * placement.alpha).toInt(), 255, 255, 255),
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, highlightPaint)
+
+        val artSize = width - padding * 2f
+        val artCorner = cornerRadius * 0.65f
+        artworkRect.set(-halfW + padding, -halfH + padding, halfW - padding, -halfH + padding + artSize)
+
+        if (artwork != null && !artwork.isRecycled) {
+            clipPath.reset()
+            clipPath.addRoundRect(artworkRect, artCorner, artCorner, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clipPath)
+            val srcSize = min(artwork.width, artwork.height)
+            val srcLeft = (artwork.width - srcSize) / 2
+            val srcTop = (artwork.height - srcSize) / 2
+            artworkSrcRect.set(srcLeft, srcTop, srcLeft + srcSize, srcTop + srcSize)
+            artworkPaint.alpha = alphaInt
+            canvas.drawBitmap(artwork, artworkSrcRect, artworkRect, artworkPaint)
+            canvas.restore()
+        } else {
+            placeholderPaint.alpha = alphaInt
+            canvas.drawRoundRect(artworkRect, artCorner, artCorner, placeholderPaint)
+        }
+
+        val textMaxWidth = (width - padding * 2f).coerceAtLeast(16f)
+        titlePaint.textSize = (width * 0.105f).coerceAtLeast(12f)
+        titlePaint.alpha = alphaInt
+        artistPaint.textSize = (width * 0.082f).coerceAtLeast(10f)
+        artistPaint.alpha = (205 * placement.alpha).toInt().coerceIn(0, 255)
+
+        val titleText = TextUtils.ellipsize(card.title, titlePaint, textMaxWidth, TextUtils.TruncateAt.END).toString()
+        val artistText = TextUtils.ellipsize(card.artist, artistPaint, textMaxWidth, TextUtils.TruncateAt.END).toString()
+
+        val titleBaseline = artworkRect.bottom + titlePaint.textSize * 1.18f
+        val artistBaseline = titleBaseline + artistPaint.textSize * 1.25f
+
+        canvas.drawText(titleText, -halfW + padding, titleBaseline, titlePaint)
+        if (artistText.isNotBlank()) {
+            canvas.drawText(artistText, -halfW + padding, artistBaseline, artistPaint)
+        }
+
+        borderPaint.strokeWidth = max(1.5f, width * 0.012f)
+        borderPaint.alpha = (95 * placement.alpha).toInt().coerceIn(0, 255)
+        canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, borderPaint)
+
+        canvas.restore()
+    }
+}

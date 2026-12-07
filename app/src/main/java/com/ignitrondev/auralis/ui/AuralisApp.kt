@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalDensity
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
+import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
+import com.ignitrondev.auralis.feature.camera.navigation.OrbitCameraRoute
 import com.ignitrondev.auralis.feature.search.R as SearchR
 import com.ignitrondev.auralis.feature.search.navigation.SearchRoute
 import com.ignitrondev.auralis.feature.search.navigation.navigateToSearch
@@ -98,13 +100,14 @@ fun AuralisApp(
     val motion = AuralisTheme.motion
     val currentDestination = navController.currentBackStackEntryAsState().value?.destination
     val searching = currentDestination?.hasRoute<SearchRoute>() == true
+    val inCamera = currentDestination?.hasRoute<OrbitCameraRoute>() == true
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val barPadding = if (searching) {
+    val barPadding = if (searching || inCamera) {
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     } else {
         glassNavigationBarPadding()
     }
-    val showMini = track != null && !(searching && imeOpen)
+    val showMini = track != null && !inCamera && !(searching && imeOpen)
     val chromePadding = if (showMini) barPadding + MiniPlayerGap + MiniPlayerHeight + spacing.sm else barPadding
     // Detail and sign-in pages are not tabs: keep the tab they were opened from selected.
     var selectedTab by rememberSaveable { mutableStateOf(TopLevelDestination.HOME) }
@@ -123,14 +126,15 @@ fun AuralisApp(
                     .fillMaxSize()
                     .background(AuralisTheme.colors.background),
                 overlay = {
-                    // Fades whatever scrolls under the status bar, so titles do not run into the clock and icons.
-                    Box(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + spacing.md)
-                            .background(Brush.verticalGradient(listOf(AuralisTheme.colors.background, Color.Transparent))),
-                    )
+                    if (!inCamera) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + spacing.md)
+                                .background(Brush.verticalGradient(listOf(AuralisTheme.colors.background, Color.Transparent))),
+                        )
+                    }
                     AnimatedVisibility(
                         visible = showMini && !showPlayer,
                         enter = motion.enter,
@@ -175,7 +179,7 @@ fun AuralisApp(
                         )
                     }
                     AnimatedVisibility(
-                        visible = !showPlayer && !searching,
+                        visible = !showPlayer && !searching && !inCamera,
                         enter = motion.enter,
                         exit = if (showPlayer) motion.chromeExit else motion.exit,
                         modifier = Modifier.align(Alignment.BottomCenter),
@@ -188,6 +192,7 @@ fun AuralisApp(
                                 contentDescription = label,
                                 onClick = { navController.navigateToSearch(navOptions { launchSingleTop = true }) },
                                 size = 64.dp,
+                                style = GlassStyle.Floating,
                                 modifier = Modifier.searchPill(this@SharedTransitionLayout, dockVisibility),
                             ) {
                                 Icon(

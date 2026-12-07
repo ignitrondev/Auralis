@@ -22,6 +22,9 @@ import com.ignitrondev.auralis.feature.browse.navigation.browseScreens
 import com.ignitrondev.auralis.feature.browse.navigation.navigateToAlbum
 import com.ignitrondev.auralis.feature.browse.navigation.navigateToArtist
 import com.ignitrondev.auralis.feature.browse.navigation.navigateToPlaylist
+import com.ignitrondev.auralis.feature.camera.navigation.OrbitCameraRoute
+import com.ignitrondev.auralis.feature.camera.navigation.navigateToOrbitCamera
+import com.ignitrondev.auralis.feature.camera.navigation.orbitCameraScreen
 import com.ignitrondev.auralis.feature.home.navigation.HomeRoute
 import com.ignitrondev.auralis.feature.home.navigation.homeScreen
 import com.ignitrondev.auralis.feature.library.navigation.navigateToLibraryCollection
@@ -64,7 +67,6 @@ fun AuralisNavHost(
         homeScreen(
             actions,
             onOpenSettings = {
-                // Same as tapping the Settings tab: one copy of each tab, state saved and restored.
                 navController.navigateToSettings(
                     navOptions {
                         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -73,6 +75,17 @@ fun AuralisNavHost(
                     },
                 )
             },
+            onOpenCamera = {
+                navController.navigateToOrbitCamera(navOptions { launchSingleTop = true })
+            },
+        )
+        orbitCameraScreen(
+            onClose = {
+                if (navController.currentDestination?.hasRoute<OrbitCameraRoute>() == true) {
+                    navController.popBackStack()
+                }
+            },
+            onSignIn = navController::navigateToSignIn,
         )
         searchScreen(
             actions = actions,

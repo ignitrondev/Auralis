@@ -16,8 +16,16 @@ data object HomeRoute
 
 fun NavController.navigateToHome(navOptions: NavOptions? = null) = navigate(HomeRoute, navOptions)
 
-fun NavGraphBuilder.homeScreen(actions: CatalogActions, onOpenSettings: () -> Unit) {
+fun NavGraphBuilder.homeScreen(
+    actions: CatalogActions,
+    onOpenSettings: () -> Unit,
+    onOpenCamera: () -> Unit,
+) {
     composable<HomeRoute> {
-        HomeDestination(actions = actions, onOpenSettings = onOpenSettings)
+        HomeDestination(
+            actions = actions,
+            onOpenSettings = onOpenSettings,
+            onOpenCamera = onOpenCamera,
+        )
     }
 }

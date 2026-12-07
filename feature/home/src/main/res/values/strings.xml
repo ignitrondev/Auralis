@@ -8,6 +8,7 @@
     <string name="feature_home_continue_listening">Continue listening</string>
     <string name="feature_home_quick_picks">Quick picks</string>
     <string name="feature_home_account">Account and settings</string>
+    <string name="feature_home_camera">Orbit Camera</string>
     <string name="feature_home_empty_mood">Nothing for this mood right now. Pick another.</string>
     <string name="feature_home_empty">Nothing to show right now. Try again later.</string>
 </resources>
