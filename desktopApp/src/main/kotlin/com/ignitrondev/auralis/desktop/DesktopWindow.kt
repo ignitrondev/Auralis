@@ -49,6 +49,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -65,6 +68,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val orbitersIcon by lazy {
+    val resource = requireNotNull(DesktopPlayerState::class.java.getResource("/orbiters.png"))
+    BitmapPainter(javax.imageio.ImageIO.read(resource).toComposeImageBitmap())
+}
 
 private val Ink = Color(0xFF090B11)
 private val Muted = Color(0xFF989EAD)
@@ -146,7 +154,8 @@ internal fun AuralisDesktopWindow(onCloseRequest: () -> Unit) {
             onCloseRequest = {
                 onCloseRequest()
             },
-            title = "Auralis",
+            title = "Orbiters",
+            icon = orbitersIcon,
         ) {
             DisposableEffect(Unit) {
                 loadHome()
@@ -249,12 +258,10 @@ private fun Sidebar(onHome: () -> Unit, onSearchFocus: () -> Unit) {
     GlassPanel(Modifier.width(220.dp).fillMaxHeight()) {
         Column(Modifier.fillMaxSize().padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(Accent), contentAlignment = Alignment.Center) {
-                    Text("A", color = Ink, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                }
+                Image(orbitersIcon, contentDescription = null, modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
                 Spacer(Modifier.width(11.dp))
                 Column {
-                    Text("AURALIS", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Text("ORBITERS", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Text("MUSIC PLAYER", color = Muted, fontSize = 9.sp, letterSpacing = 1.4.sp)
                 }
             }

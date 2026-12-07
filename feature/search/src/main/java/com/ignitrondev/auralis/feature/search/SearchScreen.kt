@@ -3,6 +3,17 @@
  */
 package com.ignitrondev.auralis.feature.search
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +59,9 @@ import com.ignitrondev.auralis.domain.model.SearchResults
 @Composable
 fun SearchDestination(
     actions: CatalogActions,
+    onClose: () -> Unit,
+    pillModifier: Modifier,
+    iconModifier: Modifier,
     modifier: Modifier = Modifier,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
@@ -61,6 +75,9 @@ fun SearchDestination(
     SearchScreen(
         state = state,
         actions = trackingActions,
+        onClose = onClose,
+        pillModifier = pillModifier,
+        iconModifier = iconModifier,
         onQueryChange = viewModel::onQueryChange,
         onSearch = viewModel::onSearch,
         onRemoveRecent = viewModel::onRemoveRecent,
@@ -77,24 +94,45 @@ fun SearchScreen(
     onSearch: (String) -> Unit,
     onRemoveRecent: (String) -> Unit,
     onRetry: () -> Unit,
+    onClose: () -> Unit,
+    pillModifier: Modifier,
+    iconModifier: Modifier,
     modifier: Modifier = Modifier,
 ) {
     val spacing = AuralisTheme.spacing
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Column(modifier = modifier.fillMaxSize()) {
-        Text(
-            text = stringResource(R.string.feature_search_title),
-            style = AuralisTheme.typography.screenTitle,
-            color = AuralisTheme.colors.contentPrimary,
-            modifier = Modifier.padding(start = spacing.screenGutter, end = spacing.screenGutter, top = top + spacing.xl),
-        )
-        GlassSearchBar(
-            query = state.query,
-            onQueryChange = onQueryChange,
-            onSearch = onSearch,
-            placeholder = stringResource(R.string.feature_search_placeholder),
-            modifier = Modifier.padding(horizontal = spacing.screenGutter, vertical = spacing.lg),
-        )
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var focusOnEntry by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(lifecycle) {
+        if (focusOnEntry) {
+            lifecycle.withResumed {
+                focusOnEntry = false
+                requester.requestFocus()
+                keyboard?.show()
+            }
+        }
+    }
+    Column(modifier = modifier.fillMaxSize().imePadding()) {
+        Box(Modifier.padding(start = spacing.screenGutter, end = spacing.screenGutter, top = top + spacing.md, bottom = spacing.lg)) {
+            GlassSearchBar(
+                query = state.query,
+                onQueryChange = onQueryChange,
+                onSearch = {
+                    keyboard?.hide()
+                    onSearch(it)
+                },
+                placeholder = stringResource(R.string.feature_search_placeholder),
+                modifier = pillModifier.height(64.dp),
+                iconModifier = iconModifier,
+                focusRequester = requester,
+                onClose = {
+                    keyboard?.hide()
+                    onClose()
+                },
+            )
+        }
         Box(modifier = Modifier.weight(1f)) {
             when (val results = state.results) {
                 SearchResultsState.Idle -> RecentSearches(state.recentSearches, onSearch, onRemoveRecent)

@@ -2,6 +2,8 @@ name: Build and publish release
 
 on:
   push:
+    branches:
+      - "release/v*"
     tags:
       - "v*"
   workflow_dispatch:
@@ -21,11 +23,24 @@ concurrency:
 jobs:
   build-and-release:
     runs-on: ubuntu-24.04
+    outputs:
+      release_tag: ${{ steps.version.outputs.tag }}
     steps:
       - name: Check out tagged source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          ref: ${{ inputs.release_tag || github.sha }}
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        env:
+          RELEASE_REF: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_REF#release/}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -51,7 +66,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
           : "${ANDROID_KEYSTORE_PASSWORD:?Add the ANDROID_KEYSTORE_PASSWORD repository secret}"
@@ -74,15 +89,15 @@ jobs:
             exit 1
           fi
           "$apksigner" verify "$apk_path"
-          cp "$apk_path" "release-assets/Auralis-$RELEASE_TAG.apk"
+          cp "$apk_path" "release-assets/Orbiters-$RELEASE_TAG.apk"
 
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          apk_path="release-assets/Auralis-$RELEASE_TAG.apk"
+          apk_path="release-assets/Orbiters-$RELEASE_TAG.apk"
           # Release notes: the body of an annotated tag's message (what follows its first line),
           # else the notes GitHub generates from the pull requests merged since the last tag.
           # The app shows them in Settings > What's new.
@@ -94,6 +109,14 @@ jobs:
               notes_args=(--notes-file release-notes.md)
             fi
           fi
+          if git rev-parse --verify --quiet "refs/tags/$RELEASE_TAG" >/dev/null; then
+            [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
+          elif [[ "$GITHUB_REF" == "refs/heads/release/$RELEASE_TAG" ]]; then
+            git tag "$RELEASE_TAG" HEAD
+            git push origin "refs/tags/$RELEASE_TAG"
+          else
+            exit 1
+          fi
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$apk_path" --repo "$GITHUB_REPOSITORY" --clobber
           elif [[ "$RELEASE_TAG" == *-* ]]; then
@@ -101,13 +124,14 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --verify-tag \
               --prerelease \
-              --title "Auralis $RELEASE_TAG" \
+              --title "Orbiters $RELEASE_TAG" \
               "${notes_args[@]}"
           else
             gh release create "$RELEASE_TAG" "$apk_path" \
               --repo "$GITHUB_REPOSITORY" \
               --verify-tag \
-              --title "Auralis $RELEASE_TAG" \
+              --latest \
+              --title "Orbiters $RELEASE_TAG" \
               "${notes_args[@]}"
           fi
 
@@ -120,7 +144,7 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          ref: ${{ inputs.release_tag || github.sha }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -134,7 +158,7 @@ jobs:
       - name: Build the Windows installer
         shell: bash
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TAG: ${{ needs.build-and-release.outputs.release_tag }}
         run: |
           set -euo pipefail
           # An MSI version is MAJOR.MINOR.BUILD: drop the leading v and any pre-release suffix.
@@ -153,13 +177,13 @@ jobs:
             echo "No installer was produced" >&2
             exit 1
           fi
-          cp "$msi_path" "release-assets/Auralis-$RELEASE_TAG.msi"
+          cp "$msi_path" "release-assets/Orbiters-$RELEASE_TAG.msi"
 
       - name: Attach the installer to the release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TAG: ${{ needs.build-and-release.outputs.release_tag }}
         run: |
           set -euo pipefail
-          gh release upload "$RELEASE_TAG" "release-assets/Auralis-$RELEASE_TAG.msi" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$RELEASE_TAG" "release-assets/Orbiters-$RELEASE_TAG.msi" --repo "$GITHUB_REPOSITORY" --clobber

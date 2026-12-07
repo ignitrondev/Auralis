@@ -1,6 +1,6 @@
-# Auralis for Windows
+# Orbiters for Windows
 
-The desktop client keeps Auralis's dark glass visual style and uses the existing JVM YouTube Music
+The desktop client keeps Orbiters's dark glass visual style and uses the existing JVM YouTube Music
 provider for Home, search, artwork, and stream resolution. Playback has a desktop-specific JavaFX
 audio adapter; the Android Media3 service is not used here.
 
@@ -17,7 +17,7 @@ Build the Windows installer on Windows with JDK 17 or newer:
 ```
 
 The release workflow builds the same installer for every version tag and attaches it to the GitHub
-release as `Auralis-<tag>.msi`. The installer is not signed, so Windows shows a SmartScreen warning.
+release as `Orbiters-<tag>.msi`. The installer is not signed, so Windows shows a SmartScreen warning.
 `packageReleaseMsi` does not work yet: it shrinks the code with ProGuard, which needs keep rules.
 
 This first desktop version does not include account sign-in. YouTube may refuse signed-out playback,

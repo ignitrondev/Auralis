@@ -131,7 +131,7 @@ private fun Gallery(dark: Boolean, onToggleTheme: () -> Unit) {
                         .padding(horizontal = spacing.screenGutter, vertical = spacing.xl),
                     verticalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
-                    Text("Auralis", style = AuralisTheme.typography.wordmark, color = colors.contentPrimary)
+                    Text("Orbiters", style = AuralisTheme.typography.wordmark, color = colors.contentPrimary)
                     TypeSample("Screen title", AuralisTheme.typography.screenTitle)
                     TypeSample("Now Playing title", AuralisTheme.typography.nowPlayingTitle)
                     TypeSample("Section title", AuralisTheme.typography.sectionTitle)

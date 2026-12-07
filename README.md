@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="docs/assets/auralis-app-icon.svg" alt="Auralis app icon" width="112" height="112">
+  <img src="docs/assets/orbiters-app-icon.svg" alt="Orbiters app icon" width="112" height="112">
 </p>
 
-<h1 align="center">Auralis</h1>
+<h1 align="center">Orbiters</h1>
 
 <p align="center"><strong>YouTube Music, with a native Android feel.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/ignitrondev/Auralis/releases/download/v2.0.0/Auralis-v2.0.0.apk"><strong>Download APK</strong></a>
+  <a href="https://github.com/ignitrondev/Auralis/releases/download/v3.1.0/Orbiters-v3.1.0.apk"><strong>Download APK</strong></a>
   ·
-  <a href="https://github.com/ignitrondev/Auralis/releases/tag/v2.0.0">Release details</a>
+  <a href="https://github.com/ignitrondev/Auralis/releases/tag/v3.1.0">Release details</a>
   ·
   <a href="https://github.com/ignitrondev/Auralis/issues/new/choose">Send feedback</a>
 </p>
@@ -20,11 +20,10 @@
   <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square"></a>
 </p>
 
-Auralis is an independent YouTube Music client for Android. Explore music, search for songs and
+Orbiters is an independent YouTube Music client for Android. Explore music, search for songs and
 artists, and listen through a native player wrapped in a calm, monochrome **Liquid Glass** interface.
 
-> **Release · v2.0.0.** This is the first stable release of Auralis. It is still in active
-> development, so tell us what works well and what needs attention.
+> **Release · v3.1.0.** Search opens from the floating navigation button. Library tracks listening streaks and achievements, and the player can add songs to editable playlists.
 
 ## The app
 
@@ -35,12 +34,12 @@ artists, and listen through a native player wrapped in a calm, monochrome **Liqu
   manage the queue.
 - **Settings** — sign in or out and check for new releases.
 
-The interface uses Auralis's monochrome Liquid Glass design across its Home, Search, Library, and
+The interface uses Orbiters's monochrome Liquid Glass design across its Home, Search, Library, and
 Settings screens, with a compact player that stays close while you browse.
 
 ## Download and install
 
-Get the [Auralis v2.0.0 APK](https://github.com/ignitrondev/Auralis/releases/download/v2.0.0/Auralis-v2.0.0.apk)
+Get the [Orbiters v3.1.0 APK](https://github.com/ignitrondev/Auralis/releases/download/v3.1.0/Orbiters-v3.1.0.apk)
 for Android 8.0 or newer. When prompted, allow your browser or file manager to install apps from this
 source.
 
@@ -53,8 +52,8 @@ session information.
 
 ## Privacy
 
-Auralis connects to YouTube Music and its media hosts. It does not ask for or store your Google
-password. Your session is stored encrypted on your device and removed when you sign out. Auralis has
+Orbiters connects to YouTube Music and its media hosts. It does not ask for or store your Google
+password. Your session is stored encrypted on your device and removed when you sign out. Orbiters has
 no analytics or third-party trackers. See the [security policy](SECURITY.md) to report a security
 issue.
 
@@ -68,19 +67,19 @@ with a certificate issued by the [SignPath Foundation](https://signpath.org).
 - **Approvers:** the [repository owners](https://github.com/orgs/ignitrondev/people?query=role%3Aowner),
   who approve each release before it is signed.
 
-Installers are built from this repository by GitHub Actions. Auralis sends no information to other
+Installers are built from this repository by GitHub Actions. Orbiters sends no information to other
 networked systems unless you ask it to; what it connects to is described under [Privacy](#privacy).
-To remove Auralis from Windows, use **Settings → Apps → Installed apps**.
+To remove Orbiters from Windows, use **Settings → Apps → Installed apps**.
 
 ## About the project
 
-Auralis is an unofficial, independent project and is not affiliated with YouTube or Google. This
-repository previously hosted **IgniteTunes**, a Flutter app; Auralis is its native rebrand and
+Orbiters is an unofficial, independent project and is not affiliated with YouTube or Google. This
+repository previously hosted **IgniteTunes**, a Flutter app; Orbiters is its native rebrand and
 rewrite. The old [IgniteTunes releases](https://github.com/ignitrondev/Auralis/releases) remain
 available and are not maintained.
 
-Auralis is licensed under the [GNU General Public License v3.0](LICENSE). Third-party licenses are
-listed in [NOTICE](NOTICE). The Auralis and IgnitronDev names and logo are brand assets and are not
+Orbiters is licensed under the [GNU General Public License v3.0](LICENSE). Third-party licenses are
+listed in [NOTICE](NOTICE). The Orbiters and IgnitronDev names and logo are brand assets and are not
 covered by the source code license.
 
 ---

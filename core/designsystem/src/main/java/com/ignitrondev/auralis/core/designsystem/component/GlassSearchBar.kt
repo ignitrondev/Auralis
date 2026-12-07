@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -44,6 +45,8 @@ fun GlassSearchBar(
     placeholder: String,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
+    iconModifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null,
 ) {
     val colors = AuralisTheme.colors
     val spacing = AuralisTheme.spacing
@@ -69,7 +72,7 @@ fun GlassSearchBar(
                 imageVector = AuralisIcons.Search,
                 contentDescription = null,
                 tint = colors.contentSecondary,
-                modifier = Modifier.size(22.dp),
+                modifier = iconModifier.size(24.dp),
             )
             Box(
                 modifier = Modifier
@@ -93,12 +96,19 @@ fun GlassSearchBar(
                         .focusRequester(focusRequester),
                 )
             }
-            if (query.isNotEmpty()) {
+            if (query.isNotEmpty() && onClose != null) {
+                TextButton(onClick = { onQueryChange("") }) {
+                    Text(stringResource(R.string.core_designsystem_clear_query), color = colors.contentSecondary)
+                }
+            }
+            if (onClose != null || query.isNotEmpty()) {
                 GlassIconButton(
                     icon = AuralisIcons.Close,
-                    contentDescription = stringResource(R.string.core_designsystem_clear_search),
-                    onClick = { onQueryChange("") },
-                    modifier = Modifier.size(44.dp),
+                    contentDescription = stringResource(
+                        if (onClose != null) R.string.core_designsystem_close_search else R.string.core_designsystem_clear_search,
+                    ),
+                    onClick = onClose ?: { onQueryChange("") },
+                    size = 44.dp,
                 )
             }
         }

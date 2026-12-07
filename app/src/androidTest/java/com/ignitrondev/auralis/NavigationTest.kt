@@ -4,6 +4,9 @@
 package com.ignitrondev.auralis
 
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -29,10 +32,20 @@ class NavigationTest {
 
     @Test
     fun bottomBarSwitchesBetweenAllTopLevelDestinations() {
-        listOf("Search", "Library", "Settings", "Home").forEach { name ->
+        listOf("Library", "Settings", "Home").forEach { name ->
             tab(name).performClick()
             heading(name).assertExists()
             tab(name).assertIsSelected()
         }
+    }
+
+    @Test
+    fun searchOpensFromLibraryAndClosesBackToItWithATypedQuery() {
+        tab("Library").performClick()
+        composeRule.onNodeWithContentDescription("Search").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput("Orbit")
+        composeRule.onNodeWithContentDescription("Close search").performClick()
+        tab("Library").assertIsSelected()
+        composeRule.onNodeWithContentDescription("Search").assertExists()
     }
 }

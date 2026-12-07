@@ -21,6 +21,8 @@ interface AccountLibraryProvider {
 
     suspend fun isTrackLiked(trackId: String): Boolean
 
+    suspend fun addTrackToPlaylist(playlistId: String, trackId: String)
+
     suspend fun setTrackLiked(trackId: String, liked: Boolean)
 
     suspend fun setAlbumSaved(libraryPlaylistId: String, saved: Boolean)

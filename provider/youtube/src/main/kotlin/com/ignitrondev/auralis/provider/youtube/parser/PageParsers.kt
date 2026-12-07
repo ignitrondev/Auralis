@@ -137,15 +137,7 @@ internal object AlbumParser {
         val artwork = header.obj("thumbnail").largestThumbnail()
         val album = MusicAlbum(id, SOURCE_ID, title, artists, year, artwork)
 
-        val shelf = columns.path("secondaryContents", "sectionListRenderer").arr("contents").objects()
-            .firstNotNullOfOrNull { it.renderer("musicShelfRenderer") }
-        val tracks = shelf?.arr("contents").objects().mapNotNull { item ->
-            item.renderer("musicResponsiveListItemRenderer")?.responsiveListItem(
-                defaultArtwork = artwork,
-                defaultAlbum = AlbumRef(id, title),
-                defaultArtists = artists,
-            ) as? MusicTrack
-        }.orEmpty()
+        val tracks = shelves(root).flatMap { tracks(it, album) }
 
         val buttons = header.arr("buttons").objects()
         return AlbumDetail(
@@ -160,6 +152,32 @@ internal object AlbumParser {
             isSavedToLibrary = buttons.any { it.renderer("toggleButtonRenderer")?.bool("isToggled") == true },
         )
     }
+
+    fun shelves(root: JsonObject): List<JsonObject> =
+        root.path("contents", "twoColumnBrowseResultsRenderer", "secondaryContents", "sectionListRenderer")
+            .arr("contents").objects().mapNotNull { it.obj("musicShelfRenderer") ?: it.obj("musicPlaylistShelfRenderer") }
+
+    fun continuation(root: JsonObject): JsonObject =
+        root.path("continuationContents").obj("musicShelfContinuation")
+            ?: root.path("continuationContents").obj("musicPlaylistShelfContinuation")
+            ?: root.findObjects("appendContinuationItemsAction").firstOrNull()
+            ?: throw UnexpectedResponseException("album: missing track continuation")
+
+    fun tracks(shelf: JsonObject, album: MusicAlbum): List<MusicTrack> =
+        (shelf.arr("contents") ?: shelf.arr("continuationItems")).objects().mapNotNull { row ->
+            row.obj("musicResponsiveListItemRenderer")?.responsiveListItem(
+                defaultArtwork = album.artworkUri,
+                defaultAlbum = AlbumRef(album.id, album.title),
+                defaultArtists = album.artists,
+            ) as? MusicTrack
+        }
+
+    fun nextToken(shelf: JsonObject): String? =
+        shelf.arr("continuations").objects().firstNotNullOfOrNull { it.obj("nextContinuationData").str("continuation") }
+            ?: (shelf.arr("contents") ?: shelf.arr("continuationItems")).objects().firstNotNullOfOrNull {
+                it.path("continuationItemRenderer", "continuationEndpoint", "continuationCommand").str("token")
+            }
+
 }
 
 internal object ArtistParser {
@@ -303,7 +321,9 @@ internal object LibraryCollectionParser {
 internal object LikeStatusParser {
     fun isLiked(trackId: String, root: JsonObject): Boolean {
         val buttons = root.findObjects("likeButtonRenderer")
-        buttons.firstOrNull { it.path("target").str("videoId") == trackId }?.let { return it.str("likeStatus") == LIKE }
+        buttons.firstNotNullOfOrNull { button ->
+            button.str("likeStatus")?.takeIf { button.path("target").str("videoId") == trackId }
+        }?.let { return it == LIKE }
 
         val updates = root.obj("frameworkUpdates")?.findObjects("likeStatusEntity").orEmpty()
         val viewModels = root.obj("playerOverlays")?.findObjects("likeButtonViewModel").orEmpty()

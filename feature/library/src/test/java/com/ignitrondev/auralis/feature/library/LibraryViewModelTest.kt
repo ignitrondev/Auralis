@@ -47,6 +47,7 @@ class LibraryViewModelTest {
         }
         override suspend fun isTrackLiked(trackId: String) = error("unused")
         override suspend fun setTrackLiked(trackId: String, liked: Boolean) = error("unused")
+        override suspend fun addTrackToPlaylist(playlistId: String, trackId: String) = error("unused")
         override suspend fun setAlbumSaved(libraryPlaylistId: String, saved: Boolean) = error("unused")
         override suspend fun history(): ListeningHistory {
             calls++

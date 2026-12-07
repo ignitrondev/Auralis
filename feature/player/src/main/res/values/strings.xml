@@ -22,4 +22,9 @@
     <string name="feature_player_lyrics_failed">Couldn\'t load the lyrics.</string>
     <string name="feature_player_lyrics_retry">Try again</string>
     <string name="feature_player_like_failed">Couldn\'t update your like. Try again.</string>
+    <string name="feature_player_add_playlist">Add to playlist</string>
+    <string name="feature_player_loading_playlists">Loading playlists…</string>
+    <string name="feature_player_no_playlists">No editable playlists found.</string>
+    <string name="feature_player_playlist_failed">Playlist request failed. Try again.</string>
+    <string name="feature_player_like_retry">Retry loading like status</string>
 </resources>

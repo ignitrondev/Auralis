@@ -26,6 +26,8 @@ interface LibraryRepository {
     /** Whether the account liked [trackId]. */
     suspend fun isTrackLiked(trackId: String): Boolean
 
+    suspend fun addTrackToPlaylist(playlistId: String, trackId: String)
+
     /** Likes [trackId] (it joins Liked music) or removes the like. */
     suspend fun setTrackLiked(trackId: String, liked: Boolean)
 

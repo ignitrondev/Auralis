@@ -11,6 +11,16 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalDensity
+import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
+import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
+import com.ignitrondev.auralis.feature.search.R as SearchR
+import com.ignitrondev.auralis.feature.search.navigation.SearchRoute
+import com.ignitrondev.auralis.feature.search.navigation.navigateToSearch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Color
@@ -86,10 +96,16 @@ fun AuralisApp(
     val track = playerState.currentTrack
     val spacing = AuralisTheme.spacing
     val motion = AuralisTheme.motion
-    val barPadding = glassNavigationBarPadding()
-    // The mini player floats a gap above the navigation bar (12 dp, as in the design mockup).
-    val chromePadding = if (track != null) barPadding + MiniPlayerGap + MiniPlayerHeight + spacing.sm else barPadding
     val currentDestination = navController.currentBackStackEntryAsState().value?.destination
+    val searching = currentDestination?.hasRoute<SearchRoute>() == true
+    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val barPadding = if (searching) {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    } else {
+        glassNavigationBarPadding()
+    }
+    val showMini = track != null && !(searching && imeOpen)
+    val chromePadding = if (showMini) barPadding + MiniPlayerGap + MiniPlayerHeight + spacing.sm else barPadding
     // Detail and sign-in pages are not tabs: keep the tab they were opened from selected.
     var selectedTab by rememberSaveable { mutableStateOf(TopLevelDestination.HOME) }
     TopLevelDestination.entries.firstOrNull { currentDestination.isInHierarchy(it) }?.let { selectedTab = it }
@@ -116,7 +132,7 @@ fun AuralisApp(
                             .background(Brush.verticalGradient(listOf(AuralisTheme.colors.background, Color.Transparent))),
                     )
                     AnimatedVisibility(
-                        visible = track != null && !showPlayer,
+                        visible = showMini && !showPlayer,
                         enter = motion.enter,
                         exit = motion.exit,
                         modifier = Modifier
@@ -159,12 +175,28 @@ fun AuralisApp(
                         )
                     }
                     AnimatedVisibility(
-                        visible = !showPlayer,
-                        enter = motion.chromeEnter,
-                        exit = motion.chromeExit,
+                        visible = !showPlayer && !searching,
+                        enter = motion.enter,
+                        exit = if (showPlayer) motion.chromeExit else motion.exit,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     ) {
-                        GlassNavigationBar {
+                        val dockVisibility = this
+                        GlassNavigationBar(trailingAction = {
+                            val label = stringResource(SearchR.string.feature_search_title)
+                            GlassIconButton(
+                                icon = AuralisIcons.Search,
+                                contentDescription = label,
+                                onClick = { navController.navigateToSearch(navOptions { launchSingleTop = true }) },
+                                size = 64.dp,
+                                modifier = Modifier.searchPill(this@SharedTransitionLayout, dockVisibility),
+                            ) {
+                                Icon(
+                                    AuralisIcons.Search, label,
+                                    modifier = Modifier.searchGlyph(this@SharedTransitionLayout, dockVisibility).size(24.dp),
+                                    tint = AuralisTheme.colors.contentPrimary,
+                                )
+                            }
+                        }) {
                             TopLevelDestination.entries.forEach { destination ->
                                 GlassNavigationBarItem(
                                     selected = destination == selectedTab,
@@ -182,6 +214,8 @@ fun AuralisApp(
                     AuralisNavHost(
                         navController = navController,
                         player = player,
+                        searchPillModifier = { Modifier.searchPill(this@SharedTransitionLayout, this) },
+                        searchIconModifier = { Modifier.searchGlyph(this@SharedTransitionLayout, this) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -243,6 +277,30 @@ private object NoOverlayClip : SharedTransitionScope.OverlayClip {
         density: Density,
     ): Path? = null
 }
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun Modifier.searchPill(shared: SharedTransitionScope, visibility: AnimatedVisibilityScope): Modifier =
+    with(shared) {
+        this@searchPill.sharedBounds(
+            sharedContentState = rememberSharedContentState("search-pill"),
+            animatedVisibilityScope = visibility,
+            boundsTransform = AuralisTheme.motion.sharedBounds,
+            clipInOverlayDuringTransition = OverlayClip(AuralisTheme.shapes.capsule),
+        )
+    }
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun Modifier.searchGlyph(shared: SharedTransitionScope, visibility: AnimatedVisibilityScope): Modifier =
+    with(shared) {
+        this@searchGlyph.sharedElement(
+            sharedContentState = rememberSharedContentState("search-icon"),
+            animatedVisibilityScope = visibility,
+            boundsTransform = AuralisTheme.motion.sharedBounds,
+            clipInOverlayDuringTransition = NoOverlayClip,
+        )
+    }
 
 private const val SHARED_PLAYER = "player"
 private const val SHARED_ARTWORK = "player-artwork"

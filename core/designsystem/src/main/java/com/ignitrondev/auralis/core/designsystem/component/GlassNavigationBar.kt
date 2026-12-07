@@ -65,6 +65,7 @@ val LocalBottomChromePadding = compositionLocalOf { 0.dp }
 @Composable
 fun GlassNavigationBar(
     modifier: Modifier = Modifier,
+    trailingAction: (@Composable () -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val spacing = AuralisTheme.spacing
@@ -76,23 +77,24 @@ fun GlassNavigationBar(
             .padding(bottom = spacing.md),
         contentAlignment = Alignment.Center,
     ) {
-        GlassSurface(
-            modifier = Modifier
-                .widthIn(max = BarMaxWidth)
-                .fillMaxWidth()
-                .height(BarHeight),
-            shape = AuralisTheme.shapes.capsule,
-            style = GlassStyle.Floating,
+        Row(
+            modifier = Modifier.widthIn(max = BarMaxWidth).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .padding(BarInnerPadding),
-                horizontalArrangement = Arrangement.spacedBy(BarInnerPadding),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content,
-            )
+            GlassSurface(
+                modifier = Modifier.weight(1f).height(BarHeight),
+                shape = AuralisTheme.shapes.capsule,
+                style = GlassStyle.Floating,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(BarInnerPadding),
+                    horizontalArrangement = Arrangement.spacedBy(BarInnerPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = content,
+                )
+            }
+            trailingAction?.invoke()
         }
     }
 }

@@ -86,6 +86,21 @@ class ParserFixtureTest {
     }
 
     @Test
+    fun albumContinuationRetainsTrackMetadataAndReadsOnlyTheShelfToken() {
+        val root = fixture("album")
+        val detail = AlbumParser.parse("MPREb_VTWUulRLLd6", root)
+        val row = AlbumParser.shelves(root).first().arr("contents")!!.first()
+        val response = InnerTubeSession.json.parseToJsonElement(
+            """{"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[
+                $row,{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"disc-two"}}}}
+            ]}}]}""",
+        ).jsonObject
+        val page = AlbumParser.continuation(response)
+        assertEquals(detail.tracks.first(), AlbumParser.tracks(page, detail.album).single())
+        assertEquals("disc-two", AlbumParser.nextToken(page))
+    }
+
+    @Test
     fun albumHasHeaderAndAllTracks() {
         val detail = AlbumParser.parse("MPREb_VTWUulRLLd6", fixture("album"))
         assertEquals("Hurry up, We're Dreaming", detail.album.title)

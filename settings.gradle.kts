@@ -25,7 +25,7 @@ dependencyResolutionManagement {
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
-rootProject.name = "Auralis"
+rootProject.name = "Orbiters"
 
 include(":app")
 include(":core:auth")

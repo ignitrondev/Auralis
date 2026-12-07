@@ -3,6 +3,9 @@
  */
 package com.ignitrondev.auralis.playback
 
+import com.ignitrondev.auralis.domain.model.ListeningDays
+import com.ignitrondev.auralis.domain.model.localListeningDate
+import kotlinx.coroutines.Job
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.annotation.OptIn
@@ -43,6 +46,9 @@ import javax.inject.Inject
 @OptIn(UnstableApi::class)
 @AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
+
+    @Inject lateinit var listeningDays: ListeningDays
+    private var listeningJob: Job? = null
 
     @Inject lateinit var resolver: StreamResolver
     @Inject lateinit var errors: PlaybackErrors
@@ -158,7 +164,11 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) errors.report(null)
+            listeningJob?.cancel()
+            if (isPlaying) {
+                errors.report(null)
+                listeningJob = scope.launch { localListeningDate().collect { listeningDays.record(it) } }
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
