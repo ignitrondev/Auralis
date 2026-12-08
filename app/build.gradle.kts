@@ -79,6 +79,7 @@ dependencies {
     implementation(projects.core.designsystem)
     implementation(projects.data)
     implementation(projects.playback)
+    implementation(projects.provider.rustcore)
     implementation(projects.provider.youtube)
     implementation(projects.provider.botguard)
     implementation(projects.core.ui)

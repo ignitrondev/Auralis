@@ -1,0 +1,515 @@
+pub mod model;
+
+use model::{
+    CoreAlbum, CoreAlbumDetail, CoreArtist, CoreArtistDetail, CoreAudioData, CoreCatalogItem,
+    CoreCatalogSection, CoreError, CoreHomeFeed, CoreMood, CorePlaylist, CorePlaylistDetail,
+    CoreSearchResults, CoreStream, CoreTrack,
+};
+use rustypipe::client::RustyPipe;
+use rustypipe::model::{
+    AlbumItem, ArtistItem, AudioFormat, MusicItem, MusicPlaylistItem, Thumbnail, TrackItem,
+};
+use std::sync::Arc;
+
+uniffi::setup_scaffolding!();
+
+#[derive(uniffi::Object)]
+pub struct OrbitersCoreClient {
+    rp: RustyPipe,
+    http: reqwest::Client,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl OrbitersCoreClient {
+    #[uniffi::constructor]
+    pub fn new() -> Result<Arc<Self>, CoreError> {
+        let rp = RustyPipe::new();
+        let http = reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .build()
+            .map_err(|e| CoreError::Network {
+                detail: e.to_string(),
+            })?;
+        Ok(Arc::new(Self { rp, http }))
+    }
+
+    pub async fn home(&self) -> Result<CoreHomeFeed, CoreError> {
+        let q = self.rp.query();
+        let (charts_res, new_albums_res, genres_res) = tokio::join!(
+            q.music_charts(None),
+            q.music_new_albums(),
+            q.music_genres()
+        );
+
+        let mut sections = Vec::new();
+        if let Ok(charts) = charts_res {
+            if !charts.top_tracks.is_empty() {
+                sections.push(CoreCatalogSection {
+                    title: String::from("Top songs"),
+                    items: charts
+                        .top_tracks
+                        .into_iter()
+                        .take(10)
+                        .map(|t| CoreCatalogItem::Track { item: map_track(t) })
+                        .collect(),
+                });
+            }
+            if !charts.trending_tracks.is_empty() {
+                sections.push(CoreCatalogSection {
+                    title: String::from("Trending"),
+                    items: charts
+                        .trending_tracks
+                        .into_iter()
+                        .take(10)
+                        .map(|t| CoreCatalogItem::Track { item: map_track(t) })
+                        .collect(),
+                });
+            }
+            if !charts.playlists.is_empty() {
+                sections.push(CoreCatalogSection {
+                    title: String::from("Charts & playlists"),
+                    items: charts
+                        .playlists
+                        .into_iter()
+                        .map(|p| CoreCatalogItem::Playlist {
+                            item: map_playlist(p),
+                        })
+                        .collect(),
+                });
+            }
+            if !charts.artists.is_empty() {
+                sections.push(CoreCatalogSection {
+                    title: String::from("Top artists"),
+                    items: charts
+                        .artists
+                        .into_iter()
+                        .map(|a| CoreCatalogItem::Artist {
+                            item: map_artist(a),
+                        })
+                        .collect(),
+                });
+            }
+        }
+
+        if let Ok(albums) = new_albums_res {
+            if !albums.is_empty() {
+                sections.push(CoreCatalogSection {
+                    title: String::from("New releases"),
+                    items: albums
+                        .into_iter()
+                        .map(|a| CoreCatalogItem::Album { item: map_album(a) })
+                        .collect(),
+                });
+            }
+        }
+
+        let moods = genres_res
+            .unwrap_or_default()
+            .into_iter()
+            .take(14)
+            .map(|g| CoreMood {
+                id: g.id,
+                label: g.name,
+            })
+            .collect();
+
+        if sections.is_empty() {
+            return Err(CoreError::Api {
+                detail: String::from("Could not load YouTube Music home feed."),
+            });
+        }
+
+        Ok(CoreHomeFeed { sections, moods })
+    }
+
+    pub async fn mood(&self, mood_id: String) -> Result<CoreHomeFeed, CoreError> {
+        let genre = self
+            .rp
+            .query()
+            .music_genre(&mood_id)
+            .await
+            .map_err(|e| CoreError::Api {
+                detail: e.to_string(),
+            })?;
+
+        let sections = genre
+            .sections
+            .into_iter()
+            .filter(|s| !s.playlists.is_empty())
+            .map(|s| CoreCatalogSection {
+                title: s.name,
+                items: s
+                    .playlists
+                    .into_iter()
+                    .map(|p| CoreCatalogItem::Playlist {
+                        item: map_playlist(p),
+                    })
+                    .collect(),
+            })
+            .collect();
+
+        Ok(CoreHomeFeed {
+            sections,
+            moods: Vec::new(),
+        })
+    }
+
+    pub async fn search(&self, query: String) -> Result<CoreSearchResults, CoreError> {
+        let res = self
+            .rp
+            .query()
+            .music_search_main(&query)
+            .await
+            .map_err(|e| CoreError::Api {
+                detail: e.to_string(),
+            })?;
+
+        let mut tracks = Vec::new();
+        let mut albums = Vec::new();
+        let mut playlists = Vec::new();
+        let mut artists = Vec::new();
+
+        for item in res.items.items {
+            match item {
+                MusicItem::Track(t) => tracks.push(map_track(t)),
+                MusicItem::Album(a) => albums.push(map_album(a)),
+                MusicItem::Playlist(p) => playlists.push(map_playlist(p)),
+                MusicItem::Artist(a) => artists.push(map_artist(a)),
+                MusicItem::User(_) => {}
+            }
+        }
+
+        Ok(CoreSearchResults {
+            query,
+            tracks,
+            albums,
+            playlists,
+            artists,
+        })
+    }
+
+    pub async fn album(&self, id: String) -> Result<CoreAlbumDetail, CoreError> {
+        let album = self
+            .rp
+            .query()
+            .music_album(&id)
+            .await
+            .map_err(|e| CoreError::Api {
+                detail: e.to_string(),
+            })?;
+
+        let artwork = best_thumbnail(&album.cover);
+        let artists = join_artists(&album.artists);
+        let tracks = album
+            .tracks
+            .into_iter()
+            .map(|mut t| {
+                if t.cover.is_empty() {
+                    if let Some(ref url) = artwork {
+                        return CoreTrack {
+                            id: t.id,
+                            title: t.name,
+                            artists: if t.artists.is_empty() {
+                                artists.clone()
+                            } else {
+                                join_artists(&t.artists)
+                            },
+                            album: Some(album.name.clone()),
+                            duration_ms: t.duration.map(|s| u64::from(s) * 1000),
+                            artwork_url: Some(url.clone()),
+                        };
+                    }
+                }
+                if t.artists.is_empty() {
+                    t.artists = album.artists.clone();
+                }
+                map_track(t)
+            })
+            .collect::<Vec<_>>();
+
+        let track_count_text = Some(format!("{} songs", album.track_count));
+        Ok(CoreAlbumDetail {
+            album: CoreAlbum {
+                id: album.id,
+                title: album.name,
+                artists,
+                year: album.year.map(|y| y.to_string()),
+                artwork_url: artwork,
+            },
+            tracks,
+            description: album.description.map(rich_text_to_string),
+            track_count_text,
+        })
+    }
+
+    pub async fn playlist(&self, id: String) -> Result<CorePlaylistDetail, CoreError> {
+        let playlist = self
+            .rp
+            .query()
+            .music_playlist(&id)
+            .await
+            .map_err(|e| CoreError::Api {
+                detail: e.to_string(),
+            })?;
+
+        let tracks = playlist
+            .tracks
+            .items
+            .into_iter()
+            .map(map_track)
+            .collect::<Vec<_>>();
+        let track_count_text = playlist
+            .track_count
+            .map(|c| format!("{c} songs"))
+            .or_else(|| Some(format!("{} songs", tracks.len())));
+
+        Ok(CorePlaylistDetail {
+            playlist: CorePlaylist {
+                id: playlist.id,
+                title: playlist.name,
+                author: playlist.channel.map(|c| c.name),
+                subtitle: track_count_text.clone(),
+                artwork_url: best_thumbnail(&playlist.thumbnail),
+            },
+            tracks,
+            description: playlist.description.map(rich_text_to_string),
+            track_count_text,
+        })
+    }
+
+    pub async fn artist(&self, id: String) -> Result<CoreArtistDetail, CoreError> {
+        let artist = self
+            .rp
+            .query()
+            .music_artist(&id, false)
+            .await
+            .map_err(|e| CoreError::Api {
+                detail: e.to_string(),
+            })?;
+
+        let top_tracks = artist.tracks.into_iter().map(map_track).collect();
+        let mut sections = Vec::new();
+        if !artist.albums.is_empty() {
+            sections.push(CoreCatalogSection {
+                title: String::from("Albums & singles"),
+                items: artist
+                    .albums
+                    .into_iter()
+                    .map(|a| CoreCatalogItem::Album { item: map_album(a) })
+                    .collect(),
+            });
+        }
+        if !artist.playlists.is_empty() {
+            sections.push(CoreCatalogSection {
+                title: String::from("Featured playlists"),
+                items: artist
+                    .playlists
+                    .into_iter()
+                    .map(|p| CoreCatalogItem::Playlist {
+                        item: map_playlist(p),
+                    })
+                    .collect(),
+            });
+        }
+        if !artist.similar_artists.is_empty() {
+            sections.push(CoreCatalogSection {
+                title: String::from("Fans might also like"),
+                items: artist
+                    .similar_artists
+                    .into_iter()
+                    .map(|a| CoreCatalogItem::Artist {
+                        item: map_artist(a),
+                    })
+                    .collect(),
+            });
+        }
+
+        let subtitle = artist.subscriber_count.map(format_subscribers);
+        Ok(CoreArtistDetail {
+            artist: CoreArtist {
+                id: artist.id,
+                name: artist.name,
+                subtitle,
+                artwork_url: best_thumbnail(&artist.header_image),
+            },
+            description: artist.description,
+            top_tracks,
+            sections,
+        })
+    }
+
+    pub async fn resolve_stream(
+        &self,
+        track_id: String,
+        prefer_mp4: bool,
+    ) -> Result<CoreStream, CoreError> {
+        let player = self
+            .rp
+            .query()
+            .player(&track_id)
+            .await
+            .map_err(|e| CoreError::Api {
+                detail: e.to_string(),
+            })?;
+
+        let mut streams = player.audio_streams;
+        if prefer_mp4 {
+            let m4a: Vec<_> = streams
+                .iter()
+                .filter(|s| matches!(s.format, AudioFormat::M4a))
+                .cloned()
+                .collect();
+            if !m4a.is_empty() {
+                streams = m4a;
+            }
+        }
+        streams.sort_by_key(|s| std::cmp::Reverse(s.bitrate));
+
+        let chosen = streams.into_iter().next().ok_or_else(|| CoreError::NoStream {
+            detail: String::from("No playable audio stream returned for this track."),
+        })?;
+
+        Ok(CoreStream {
+            track_id,
+            url: chosen.url,
+            mime_type: chosen.mime,
+            content_length_bytes: if chosen.size > 0 {
+                Some(chosen.size)
+            } else {
+                None
+            },
+            duration_ms: chosen.duration_ms.map(u64::from),
+            loudness_db: chosen.loudness_db.map(f64::from),
+        })
+    }
+
+    pub async fn fetch_audio_bytes(&self, track_id: String) -> Result<CoreAudioData, CoreError> {
+        let stream = self.resolve_stream(track_id, true).await?;
+        let resp = self
+            .http
+            .get(&stream.url)
+            .send()
+            .await
+            .map_err(|e| CoreError::Network {
+                detail: format!("Stream download failed: {e}"),
+            })?;
+
+        if !resp.status().is_success() {
+            return Err(CoreError::Network {
+                detail: format!("YouTube stream returned HTTP {}", resp.status().as_u16()),
+            });
+        }
+
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| CoreError::Network {
+                detail: format!("Failed reading audio stream: {e}"),
+            })?
+            .to_vec();
+
+        Ok(CoreAudioData {
+            bytes,
+            duration_ms: stream.duration_ms,
+        })
+    }
+
+    pub async fn fetch_image_bytes(&self, url: String) -> Result<Vec<u8>, CoreError> {
+        let resp = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| CoreError::Network {
+                detail: e.to_string(),
+            })?;
+        if !resp.status().is_success() {
+            return Err(CoreError::Network {
+                detail: format!("HTTP {}", resp.status().as_u16()),
+            });
+        }
+        resp.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| CoreError::Network {
+                detail: e.to_string(),
+            })
+    }
+}
+
+fn best_thumbnail(thumbs: &[Thumbnail]) -> Option<String> {
+    thumbs
+        .iter()
+        .max_by_key(|t| t.width.saturating_mul(t.height))
+        .map(|t| t.url.clone())
+}
+
+fn join_artists(artists: &[rustypipe::model::ArtistId]) -> String {
+    artists
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn map_track(t: TrackItem) -> CoreTrack {
+    CoreTrack {
+        id: t.id,
+        title: t.name,
+        artists: join_artists(&t.artists),
+        album: t.album.map(|a| a.name),
+        duration_ms: t.duration.map(|s| u64::from(s) * 1000),
+        artwork_url: best_thumbnail(&t.cover),
+    }
+}
+
+fn map_album(a: AlbumItem) -> CoreAlbum {
+    CoreAlbum {
+        id: a.id,
+        title: a.name,
+        artists: join_artists(&a.artists),
+        year: a.year.map(|y| y.to_string()),
+        artwork_url: best_thumbnail(&a.cover),
+    }
+}
+
+fn map_playlist(p: MusicPlaylistItem) -> CorePlaylist {
+    CorePlaylist {
+        id: p.id,
+        title: p.name,
+        author: p.channel.map(|c| c.name),
+        subtitle: p.track_count.map(|c| format!("{c} songs")),
+        artwork_url: best_thumbnail(&p.thumbnail),
+    }
+}
+
+fn map_artist(a: ArtistItem) -> CoreArtist {
+    CoreArtist {
+        id: a.id,
+        name: a.name,
+        subtitle: a.subscriber_count.map(format_subscribers),
+        artwork_url: best_thumbnail(&a.avatar),
+    }
+}
+
+fn rich_text_to_string(rt: rustypipe::model::richtext::RichText) -> String {
+    use rustypipe::model::richtext::TextComponent;
+    rt.0.into_iter()
+        .map(|c| match c {
+            TextComponent::Text { text, .. }
+            | TextComponent::Web { text, .. }
+            | TextComponent::YouTube { text, .. } => text,
+            _ => String::new(),
+        })
+        .collect::<String>()
+}
+
+fn format_subscribers(count: u64) -> String {
+    if count >= 1_000_000 {
+        format!("{:.1}M subscribers", count as f64 / 1_000_000.0)
+    } else if count >= 1_000 {
+        format!("{:.1}K subscribers", count as f64 / 1_000.0)
+    } else {
+        format!("{count} subscribers")
+    }
+}

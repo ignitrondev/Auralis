@@ -20,3 +20,6 @@ captures/
 # OS / misc
 .DS_Store
 *.log
+desktop-rust/target/
+orbiters-core/target/
+provider/rustcore/src/main/jniLibs/

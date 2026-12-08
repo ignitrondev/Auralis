@@ -11,6 +11,7 @@ import com.ignitrondev.auralis.provider.api.CatalogProvider
 import com.ignitrondev.auralis.provider.api.LyricsProvider
 import com.ignitrondev.auralis.provider.api.StreamProvider
 import com.ignitrondev.auralis.provider.botguard.WebViewAttestationProvider
+import com.ignitrondev.auralis.provider.rustcore.RustCoreCatalogProvider
 import com.ignitrondev.auralis.provider.youtube.YouTubeMusicProvider
 import dagger.Module
 import dagger.Provides
@@ -32,7 +33,9 @@ object ProviderModule {
         YouTubeMusicProvider(attestation = WebViewAttestationProvider(context))
 
     @Provides
-    fun provideCatalogProvider(provider: YouTubeMusicProvider): CatalogProvider = provider
+    @Singleton
+    fun provideCatalogProvider(provider: YouTubeMusicProvider): CatalogProvider =
+        RustCoreCatalogProvider(fallback = provider)
 
     @Provides
     fun provideStreamProvider(provider: YouTubeMusicProvider): StreamProvider = provider
