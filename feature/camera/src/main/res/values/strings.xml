@@ -18,4 +18,8 @@
     <string name="feature_camera_capture_failed">Could not save photo</string>
     <string name="feature_camera_unavailable">Camera is unavailable on this device</string>
     <string name="feature_camera_zoom_standard">1×</string>
+    <string name="feature_camera_pick_gallery">Choose from gallery</string>
+    <string name="feature_camera_back_to_camera">Back to camera</string>
+    <string name="feature_camera_save_photo">Save photo</string>
+    <string name="feature_camera_gallery_failed">Could not open selected photo</string>
 </resources>

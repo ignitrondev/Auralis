@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -23,16 +24,16 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.Observer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -63,7 +65,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +76,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
@@ -89,6 +96,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import kotlin.math.abs
+
+private data class PickedGalleryPhoto(
+    val bitmap: Bitmap,
+    val mask: Bitmap?,
+    val bounds: OrbitSubjectBounds?,
+)
 
 @Composable
 fun OrbitCameraDestination(
@@ -124,12 +137,17 @@ fun OrbitCameraScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
         )
     }
     var permissionRequested by remember { mutableStateOf(false) }
+    var pickedPhoto by remember { mutableStateOf<PickedGalleryPhoto?>(null) }
+    var loadingGalleryPhoto by remember { mutableStateOf(false) }
+    var galleryErrorVisible by remember { mutableStateOf(false) }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -138,9 +156,47 @@ fun OrbitCameraScreen(
         permissionRequested = true
     }
 
+    val galleryPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        loadingGalleryPhoto = true
+        galleryErrorVisible = false
+        scope.launch {
+            val loaded = withContext(Dispatchers.Default) {
+                val bitmap = loadGalleryBitmap(context, uri) ?: return@withContext null
+                val segmentation = SingleImageSelfieSegmenter.segment(bitmap)
+                PickedGalleryPhoto(
+                    bitmap = bitmap,
+                    mask = segmentation?.mask,
+                    bounds = segmentation?.subjectBounds,
+                )
+            }
+            loadingGalleryPhoto = false
+            if (loaded != null) {
+                pickedPhoto = loaded
+            } else {
+                galleryErrorVisible = true
+            }
+        }
+    }
+
+    val launchGalleryPicker = {
+        galleryPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
+    }
+
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    LaunchedEffect(galleryErrorVisible) {
+        if (galleryErrorVisible) {
+            delay(2_200L)
+            galleryErrorVisible = false
         }
     }
 
@@ -149,10 +205,28 @@ fun OrbitCameraScreen(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        if (!hasCameraPermission) {
+        if (pickedPhoto != null || hasCameraPermission) {
+            ActiveOrbitCameraView(
+                state = state,
+                hasCameraPermission = hasCameraPermission,
+                pickedPhoto = pickedPhoto,
+                loadingGalleryPhoto = loadingGalleryPhoto,
+                galleryErrorVisible = galleryErrorVisible,
+                onPickFromGallery = launchGalleryPicker,
+                onClearPickedPhoto = { pickedPhoto = null },
+                onClose = onClose,
+                onSignIn = onSignIn,
+                onRetryLiked = onRetryLiked,
+                onToggleLens = onToggleLens,
+                onCaptureStarted = onCaptureStarted,
+                onCaptureResult = onCaptureResult,
+                onClearCaptureStatus = onClearCaptureStatus,
+            )
+        } else {
             CameraPermissionView(
                 canOpenSettings = permissionRequested,
                 onRequestPermission = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
+                onPickFromGallery = launchGalleryPicker,
                 onOpenSettings = {
                     val intent = Intent(
                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -162,17 +236,6 @@ fun OrbitCameraScreen(
                 },
                 onClose = onClose,
             )
-        } else {
-            ActiveOrbitCameraView(
-                state = state,
-                onClose = onClose,
-                onSignIn = onSignIn,
-                onRetryLiked = onRetryLiked,
-                onToggleLens = onToggleLens,
-                onCaptureStarted = onCaptureStarted,
-                onCaptureResult = onCaptureResult,
-                onClearCaptureStatus = onClearCaptureStatus,
-            )
         }
     }
 }
@@ -180,6 +243,12 @@ fun OrbitCameraScreen(
 @Composable
 private fun ActiveOrbitCameraView(
     state: OrbitCameraUiState,
+    hasCameraPermission: Boolean,
+    pickedPhoto: PickedGalleryPhoto?,
+    loadingGalleryPhoto: Boolean,
+    galleryErrorVisible: Boolean,
+    onPickFromGallery: () -> Unit,
+    onClearPickedPhoto: () -> Unit,
     onClose: () -> Unit,
     onSignIn: () -> Unit,
     onRetryLiked: () -> Unit,
@@ -203,8 +272,8 @@ private fun ActiveOrbitCameraView(
     var minZoomRatio by remember { mutableFloatStateOf(1f) }
     var currentZoomRatio by remember { mutableFloatStateOf(1f) }
 
-    var subjectMask by remember { mutableStateOf<Bitmap?>(null) }
-    var subjectBounds by remember { mutableStateOf<OrbitSubjectBounds?>(null) }
+    var liveSubjectMask by remember { mutableStateOf<Bitmap?>(null) }
+    var liveSubjectBounds by remember { mutableStateOf<OrbitSubjectBounds?>(null) }
     var orbitPhase by remember { mutableFloatStateOf(0f) }
     var flashVisible by remember { mutableStateOf(false) }
     var artworks by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
@@ -212,6 +281,7 @@ private fun ActiveOrbitCameraView(
     val currentLensFacing by rememberUpdatedState(state.lensFacing)
     val currentCards by rememberUpdatedState(state.cards)
     val isCapturing = state.captureStatus == OrbitCaptureStatus.Capturing
+    val isGalleryMode = pickedPhoto != null
 
     val pendingCaptureAction = remember { mutableStateOf<(() -> Unit)?>(null) }
     val legacyStorageLauncher = rememberLauncherForActivityResult(
@@ -279,17 +349,18 @@ private fun ActiveOrbitCameraView(
         }
     }
 
-    DisposableEffect(previewView, state.lensFacing, lifecycleOwner) {
+    DisposableEffect(previewView, state.lensFacing, lifecycleOwner, isGalleryMode, hasCameraPermission) {
+        if (isGalleryMode || !hasCameraPermission) {
+            return@DisposableEffect onDispose {}
+        }
         val targetPreviewView = previewView ?: return@DisposableEffect onDispose {}
         val mainExecutor = ContextCompat.getMainExecutor(context)
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var providerRef: ProcessCameraProvider? = null
         var zoomLiveData: LiveData<ZoomState>? = null
         val zoomObserver = Observer<ZoomState> { zoom ->
-            if (zoom != null) {
-                minZoomRatio = zoom.minZoomRatio
-                currentZoomRatio = zoom.zoomRatio
-            }
+            minZoomRatio = zoom.minZoomRatio
+            currentZoomRatio = zoom.zoomRatio
         }
         var active = true
 
@@ -345,8 +416,8 @@ private fun ActiveOrbitCameraView(
                             ) { result ->
                                 mainExecutor.execute {
                                     if (active) {
-                                        subjectMask = result.mask
-                                        subjectBounds = OrbitLayoutEngine.smoothBounds(subjectBounds, result.subjectBounds)
+                                        liveSubjectMask = result.mask
+                                        liveSubjectBounds = OrbitLayoutEngine.smoothBounds(liveSubjectBounds, result.subjectBounds)
                                     }
                                 }
                             }
@@ -383,7 +454,31 @@ private fun ActiveOrbitCameraView(
         }
     }
 
-    fun executeCapture() {
+    fun executeGallerySave(selected: PickedGalleryPhoto) {
+        val frozenPhase = orbitPhase
+        val frozenCards = currentCards
+        val frozenArtworks = artworks
+
+        onCaptureStarted()
+        flashVisible = true
+
+        scope.launch {
+            val saved = withContext(Dispatchers.Default) {
+                val composited = OrbitPhotoCompositor.composite(
+                    photo = selected.bitmap,
+                    subjectMask = selected.mask,
+                    cards = frozenCards,
+                    artworks = frozenArtworks,
+                    phaseRadians = frozenPhase,
+                    subjectBounds = selected.bounds,
+                )
+                OrbitPhotoCompositor.saveToGallery(context, composited) != null
+            }
+            onCaptureResult(saved)
+        }
+    }
+
+    fun executeLiveCapture() {
         val captureUseCase = imageCapture ?: run {
             onCaptureResult(false)
             return
@@ -391,7 +486,7 @@ private fun ActiveOrbitCameraView(
         val frozenPhase = orbitPhase
         val frozenCards = currentCards
         val frozenArtworks = artworks
-        val frozenBounds = subjectBounds
+        val frozenBounds = liveSubjectBounds
         val mirrorFront = currentLensFacing == CameraSelector.LENS_FACING_FRONT
 
         onCaptureStarted()
@@ -422,8 +517,7 @@ private fun ActiveOrbitCameraView(
                                 phaseRadians = frozenPhase,
                                 subjectBounds = segmentation?.subjectBounds ?: frozenBounds,
                             )
-                            val uri = OrbitPhotoCompositor.saveToGallery(context, composited)
-                            uri != null
+                            OrbitPhotoCompositor.saveToGallery(context, composited) != null
                         }
                         onCaptureResult(saved)
                     }
@@ -437,23 +531,64 @@ private fun ActiveOrbitCameraView(
     }
 
     fun triggerCapture() {
-        if (isCapturing) return
+        if (isCapturing || loadingGalleryPhoto) return
+        val action: () -> Unit = {
+            if (pickedPhoto != null) {
+                executeGallerySave(pickedPhoto)
+            } else {
+                executeLiveCapture()
+            }
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE,
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
-                pendingCaptureAction.value = { executeCapture() }
+                pendingCaptureAction.value = action
                 legacyStorageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 return
             }
         }
-        executeCapture()
+        action()
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (cameraUnavailable) {
+    val activeMask = pickedPhoto?.mask ?: liveSubjectMask
+    val activeBounds = pickedPhoto?.bounds ?: liveSubjectBounds
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { _, dragAmount ->
+                    orbitPhase += dragAmount * 0.006f
+                }
+            },
+    ) {
+        if (pickedPhoto != null) {
+            Image(
+                bitmap = pickedPhoto.bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val placements = OrbitLayoutEngine.computePlacements(
+                    count = state.cards.size,
+                    phaseRadians = orbitPhase,
+                    viewportWidth = size.width,
+                    viewportHeight = size.height,
+                    subjectBounds = activeBounds,
+                )
+                renderer.drawOrbitScene(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    cards = state.cards,
+                    artworks = artworks,
+                    placements = placements,
+                    subjectMask = activeMask,
+                )
+            }
+        } else if (cameraUnavailable) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -485,14 +620,29 @@ private fun ActiveOrbitCameraView(
                     phaseRadians = orbitPhase,
                     viewportWidth = size.width,
                     viewportHeight = size.height,
-                    subjectBounds = subjectBounds,
+                    subjectBounds = activeBounds,
                 )
                 renderer.drawOrbitScene(
                     canvas = drawContext.canvas.nativeCanvas,
                     cards = state.cards,
                     artworks = artworks,
                     placements = placements,
-                    subjectMask = subjectMask,
+                    subjectMask = activeMask,
+                )
+            }
+        }
+
+        if (loadingGalleryPhoto) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(36.dp),
                 )
             }
         }
@@ -531,15 +681,30 @@ private fun ActiveOrbitCameraView(
                 modifier = Modifier.weight(1f, fill = false).padding(horizontal = AuralisTheme.spacing.sm),
             )
 
-            GlassIconButton(
-                icon = AuralisIcons.FlipCamera,
-                contentDescription = stringResource(R.string.feature_camera_flip),
-                onClick = onToggleLens,
-            )
+            if (isGalleryMode) {
+                GlassIconButton(
+                    icon = AuralisIcons.Camera,
+                    contentDescription = stringResource(R.string.feature_camera_back_to_camera),
+                    onClick = onClearPickedPhoto,
+                )
+            } else {
+                GlassIconButton(
+                    icon = AuralisIcons.FlipCamera,
+                    contentDescription = stringResource(R.string.feature_camera_flip),
+                    onClick = onToggleLens,
+                )
+            }
+        }
+
+        val toastText = when {
+            galleryErrorVisible -> stringResource(R.string.feature_camera_gallery_failed)
+            state.captureStatus == OrbitCaptureStatus.Saved -> stringResource(R.string.feature_camera_saved)
+            state.captureStatus == OrbitCaptureStatus.Failed -> stringResource(R.string.feature_camera_capture_failed)
+            else -> null
         }
 
         AnimatedVisibility(
-            visible = state.captureStatus == OrbitCaptureStatus.Saved || state.captureStatus == OrbitCaptureStatus.Failed,
+            visible = toastText != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -549,13 +714,7 @@ private fun ActiveOrbitCameraView(
         ) {
             GlassSurface(shape = AuralisTheme.shapes.capsule) {
                 Text(
-                    text = stringResource(
-                        if (state.captureStatus == OrbitCaptureStatus.Saved) {
-                            R.string.feature_camera_saved
-                        } else {
-                            R.string.feature_camera_capture_failed
-                        },
-                    ),
+                    text = toastText.orEmpty(),
                     style = AuralisTheme.typography.label,
                     color = AuralisTheme.colors.contentPrimary,
                     modifier = Modifier.padding(horizontal = AuralisTheme.spacing.lg, vertical = AuralisTheme.spacing.sm),
@@ -566,13 +725,14 @@ private fun ActiveOrbitCameraView(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(bottom = AuralisTheme.spacing.xl),
+                .padding(bottom = AuralisTheme.spacing.xl, start = AuralisTheme.spacing.xl, end = AuralisTheme.spacing.xl),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.lg),
         ) {
             val ultrawideLabel = OrbitLayoutEngine.formatUltrawideLabel(minZoomRatio)
-            if (ultrawideLabel != null && !cameraUnavailable) {
+            if (ultrawideLabel != null && !cameraUnavailable && !isGalleryMode) {
                 ZoomSelectorPill(
                     ultrawideLabel = ultrawideLabel,
                     minZoomRatio = minZoomRatio,
@@ -583,11 +743,26 @@ private fun ActiveOrbitCameraView(
                 )
             }
 
-            ShutterButton(
-                enabled = !cameraUnavailable && !isCapturing,
-                capturing = isCapturing,
-                onClick = ::triggerCapture,
-            )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                GlassIconButton(
+                    icon = AuralisIcons.PhotoLibrary,
+                    contentDescription = stringResource(R.string.feature_camera_pick_gallery),
+                    onClick = onPickFromGallery,
+                    enabled = !isCapturing && !loadingGalleryPhoto,
+                    size = 54.dp,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
+
+                ShutterButton(
+                    enabled = (isGalleryMode || !cameraUnavailable) && !isCapturing && !loadingGalleryPhoto,
+                    capturing = isCapturing,
+                    isSaveMode = isGalleryMode,
+                    onClick = ::triggerCapture,
+                )
+            }
         }
     }
 }
@@ -738,6 +913,7 @@ private fun ZoomOptionChip(
 private fun ShutterButton(
     enabled: Boolean,
     capturing: Boolean,
+    isSaveMode: Boolean,
     onClick: () -> Unit,
 ) {
     Box(
@@ -762,6 +938,13 @@ private fun ShutterButton(
                     strokeWidth = 2.5.dp,
                     modifier = Modifier.size(26.dp),
                 )
+            } else if (isSaveMode) {
+                Icon(
+                    imageVector = AuralisIcons.Download,
+                    contentDescription = stringResource(R.string.feature_camera_save_photo),
+                    tint = Color.Black,
+                    modifier = Modifier.size(28.dp),
+                )
             }
         }
     }
@@ -771,6 +954,7 @@ private fun ShutterButton(
 private fun CameraPermissionView(
     canOpenSettings: Boolean,
     onRequestPermission: () -> Unit,
+    onPickFromGallery: () -> Unit,
     onOpenSettings: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -816,6 +1000,11 @@ private fun CameraPermissionView(
                 text = stringResource(R.string.feature_camera_permission_allow),
                 onClick = onRequestPermission,
             )
+            GlassButton(
+                text = stringResource(R.string.feature_camera_pick_gallery),
+                icon = AuralisIcons.PhotoLibrary,
+                onClick = onPickFromGallery,
+            )
             if (canOpenSettings) {
                 GlassButton(
                     text = stringResource(R.string.feature_camera_permission_settings),
@@ -837,4 +1026,15 @@ private suspend fun loadArtworkBitmap(context: Context, uri: String?): Bitmap? {
     return (result as? SuccessResult)?.image?.toBitmap()
 }
 
+private suspend fun loadGalleryBitmap(context: Context, uri: Uri): Bitmap? {
+    val request = ImageRequest.Builder(context)
+        .data(uri)
+        .size(GALLERY_DECODE_MAX_SIZE)
+        .allowHardware(false)
+        .build()
+    val result = SingletonImageLoader.get(context).execute(request)
+    return (result as? SuccessResult)?.image?.toBitmap()
+}
+
 private const val ARTWORK_DECODE_SIZE = 256
+private const val GALLERY_DECODE_MAX_SIZE = 2048
