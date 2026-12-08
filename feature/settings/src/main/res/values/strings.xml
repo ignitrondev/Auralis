@@ -21,6 +21,11 @@
     <string name="feature_settings_update_available">Orbiters %1$s is available.</string>
     <string name="feature_settings_update_failed">Couldn\'t check for updates. Check your connection and try again.</string>
     <string name="feature_settings_download_update">Download update</string>
+    <string name="feature_settings_downloading_update">Downloading update…</string>
+    <string name="feature_settings_downloading_update_percent">Downloading update… %1$d%%</string>
+    <string name="feature_settings_install_update">Install update</string>
+    <string name="feature_settings_install_permission_note">Allow Orbiters to install apps in Settings, then tap Install update.</string>
+    <string name="feature_settings_download_failed">Couldn\'t download the update. Check your connection and try again.</string>
     <string name="feature_settings_release_notes">What\'s new</string>
     <string name="feature_settings_whats_new_intro">Release notes from GitHub, one entry per version. Newest first.</string>
     <string name="feature_settings_whats_new_failed">Couldn\'t load the release notes. Check your connection and try again.</string>

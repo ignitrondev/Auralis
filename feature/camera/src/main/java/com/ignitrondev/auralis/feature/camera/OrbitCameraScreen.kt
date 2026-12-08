@@ -18,10 +18,13 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.ZoomState
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.Observer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -281,6 +284,13 @@ private fun ActiveOrbitCameraView(
         val mainExecutor = ContextCompat.getMainExecutor(context)
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var providerRef: ProcessCameraProvider? = null
+        var zoomLiveData: LiveData<ZoomState>? = null
+        val zoomObserver = Observer<ZoomState> { zoom ->
+            if (zoom != null) {
+                minZoomRatio = zoom.minZoomRatio
+                currentZoomRatio = zoom.zoomRatio
+            }
+        }
         var active = true
 
         providerFuture.addListener(
@@ -328,17 +338,15 @@ private fun ActiveOrbitCameraView(
                     .also { useCase ->
                         useCase.setAnalyzer(analysisExecutor) { proxy ->
                             val isFront = currentLensFacing == CameraSelector.LENS_FACING_FRONT
-                            liveSegmenter.analyze(proxy, mirrorHorizontally = isFront) { result ->
+                            liveSegmenter.analyze(
+                                imageProxy = proxy,
+                                mirrorHorizontally = isFront,
+                                callbackExecutor = analysisExecutor,
+                            ) { result ->
                                 mainExecutor.execute {
                                     if (active) {
-                                        val previous = subjectMask
                                         subjectMask = result.mask
                                         subjectBounds = OrbitLayoutEngine.smoothBounds(subjectBounds, result.subjectBounds)
-                                        if (previous != null && previous !== result.mask && !previous.isRecycled) {
-                                            previous.recycle()
-                                        }
-                                    } else {
-                                        result.mask.recycle()
                                     }
                                 }
                             }
@@ -347,15 +355,17 @@ private fun ActiveOrbitCameraView(
 
                 try {
                     provider.unbindAll()
-                    val camera = provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, analysis)
+                    val camera = try {
+                        provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, analysis)
+                    } catch (_: Throwable) {
+                        provider.unbindAll()
+                        provider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
+                    }
                     boundCamera = camera
                     imageCapture = capture
                     cameraUnavailable = false
-                    camera.cameraInfo.zoomState.observe(lifecycleOwner) { zoom ->
-                        if (zoom != null) {
-                            minZoomRatio = zoom.minZoomRatio
-                            currentZoomRatio = zoom.zoomRatio
-                        }
+                    zoomLiveData = camera.cameraInfo.zoomState.also { liveData ->
+                        liveData.observe(lifecycleOwner, zoomObserver)
                     }
                 } catch (_: Throwable) {
                     cameraUnavailable = true
@@ -366,6 +376,7 @@ private fun ActiveOrbitCameraView(
 
         onDispose {
             active = false
+            zoomLiveData?.removeObserver(zoomObserver)
             providerRef?.unbindAll()
             boundCamera = null
             imageCapture = null
@@ -412,9 +423,6 @@ private fun ActiveOrbitCameraView(
                                 subjectBounds = segmentation?.subjectBounds ?: frozenBounds,
                             )
                             val uri = OrbitPhotoCompositor.saveToGallery(context, composited)
-                            segmentation?.mask?.recycle()
-                            if (composited !== photo) composited.recycle()
-                            photo.recycle()
                             uri != null
                         }
                         onCaptureResult(saved)

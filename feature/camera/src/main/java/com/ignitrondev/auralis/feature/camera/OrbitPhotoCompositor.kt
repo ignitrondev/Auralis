@@ -31,9 +31,7 @@ object OrbitPhotoCompositor {
         if (mirrorHorizontally) {
             matrix.postScale(-1f, 1f)
         }
-        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also {
-            if (it !== raw) raw.recycle()
-        }
+        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
     }
 
     fun composite(

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,7 +31,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -223,7 +228,10 @@ fun SignInScreen(
 private fun UpdatesContent(installedVersion: String, update: UpdateState, onCheck: () -> Unit, onOpenWhatsNew: () -> Unit) {
     val colors = AuralisTheme.colors
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var downloadState by remember(update) { mutableStateOf<ApkDownloadState>(ApkDownloadState.Idle) }
     val open = { url: String -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+
     Column(verticalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.md)) {
         Text(
             stringResource(R.string.feature_settings_installed_version, installedVersion),
@@ -241,12 +249,10 @@ private fun UpdatesContent(installedVersion: String, update: UpdateState, onChec
             Text(
                 it,
                 style = AuralisTheme.typography.body,
-                // An available update reads as news, like the dot on the tab; other results are quiet.
                 color = if (update is UpdateState.Available) colors.contentPrimary else colors.contentSecondary,
             )
         }
         if (update is UpdateState.Available) {
-            // What changed in the new version, as the release notes list it.
             update.notes.filterNot { it.isHeading }.take(MAX_NOTES_SHOWN).forEach { note ->
                 Text(
                     text = "•  ${note.text}",
@@ -254,11 +260,93 @@ private fun UpdatesContent(installedVersion: String, update: UpdateState, onChec
                     color = colors.contentSecondary,
                 )
             }
-            GlassButton(
-                text = stringResource(R.string.feature_settings_download_update),
-                icon = AuralisIcons.Download,
-                onClick = { open(update.downloadUrl) },
-            )
+            when (val currentDownload = downloadState) {
+                is ApkDownloadState.Downloading -> {
+                    val progress = currentDownload.progress
+                    val progressLabel = if (progress != null) {
+                        stringResource(R.string.feature_settings_downloading_update_percent, (progress * 100f).roundToInt())
+                    } else {
+                        stringResource(R.string.feature_settings_downloading_update)
+                    }
+                    Text(
+                        text = progressLabel,
+                        style = AuralisTheme.typography.bodySmall,
+                        color = colors.contentSecondary,
+                    )
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.contentPrimary,
+                            trackColor = colors.selection,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.contentPrimary,
+                            trackColor = colors.selection,
+                        )
+                    }
+                }
+                is ApkDownloadState.ReadyToInstall -> {
+                    if (currentDownload.needsPermission) {
+                        Text(
+                            text = stringResource(R.string.feature_settings_install_permission_note),
+                            style = AuralisTheme.typography.bodySmall,
+                            color = colors.contentSecondary,
+                        )
+                    }
+                    GlassButton(
+                        text = stringResource(R.string.feature_settings_install_update),
+                        icon = AuralisIcons.Download,
+                        onClick = {
+                            val launched = ApkUpdateInstaller.installApk(context, currentDownload.file)
+                            downloadState = currentDownload.copy(needsPermission = !launched)
+                        },
+                    )
+                }
+                ApkDownloadState.Idle, ApkDownloadState.Failed -> {
+                    if (currentDownload == ApkDownloadState.Failed) {
+                        Text(
+                            text = stringResource(R.string.feature_settings_download_failed),
+                            style = AuralisTheme.typography.bodySmall,
+                            color = colors.contentSecondary,
+                        )
+                    }
+                    GlassButton(
+                        text = stringResource(R.string.feature_settings_download_update),
+                        icon = AuralisIcons.Download,
+                        onClick = {
+                            if (!update.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+                                open(update.downloadUrl)
+                                return@GlassButton
+                            }
+                            downloadState = ApkDownloadState.Downloading(progress = null)
+                            scope.launch {
+                                try {
+                                    val apkFile = ApkUpdateInstaller.downloadApk(
+                                        context = context,
+                                        url = update.downloadUrl,
+                                        version = update.version,
+                                        onProgress = { value ->
+                                            downloadState = ApkDownloadState.Downloading(progress = value)
+                                        },
+                                    )
+                                    val launched = ApkUpdateInstaller.installApk(context, apkFile)
+                                    downloadState = ApkDownloadState.ReadyToInstall(
+                                        file = apkFile,
+                                        needsPermission = !launched,
+                                    )
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Throwable) {
+                                    downloadState = ApkDownloadState.Failed
+                                }
+                            }
+                        },
+                    )
+                }
+            }
         } else {
             GlassButton(
                 text = stringResource(R.string.feature_settings_check_for_updates),
