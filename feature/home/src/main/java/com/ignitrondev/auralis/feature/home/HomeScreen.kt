@@ -47,8 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ignitrondev.auralis.core.designsystem.component.Artwork
+import com.ignitrondev.auralis.core.designsystem.component.GlassChip
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassLayers
+import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.component.LocalBottomChromePadding
 import com.ignitrondev.auralis.core.designsystem.component.rememberArtworkWash
@@ -251,25 +253,15 @@ private fun Header(
 @Composable
 private fun MoodChips(moods: List<Mood>, selected: String?, onSelect: (Mood) -> Unit) {
     val spacing = AuralisTheme.spacing
-    val colors = AuralisTheme.colors
     LazyRow(
         contentPadding = PaddingValues(horizontal = spacing.screenGutter),
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         items(moods, key = { it.id }) { mood ->
-            val isSelected = mood.id == selected
-            Text(
-                text = mood.label,
-                style = AuralisTheme.typography.label,
-                // Selected is a filled chip with inverted text: shape and contrast, not hue (§8.2.1).
-                color = if (isSelected) colors.background else colors.contentPrimary,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(AuralisTheme.shapes.capsule)
-                    .background(if (isSelected) colors.contentPrimary else colors.selection)
-                    .border(1.dp, if (isSelected) colors.contentPrimary else colors.borderSubtle, AuralisTheme.shapes.capsule)
-                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(mood) })
-                    .padding(horizontal = spacing.lg, vertical = spacing.sm + spacing.xxs),
+            GlassChip(
+                label = mood.label,
+                selected = mood.id == selected,
+                onClick = { onSelect(mood) },
             )
         }
     }
@@ -329,6 +321,7 @@ private fun ContinueCard(playing: ContinueListening, onTogglePlay: () -> Unit) {
                     contentDescription = stringResource(if (playing.isPlaying) DesignR.string.core_designsystem_pause else DesignR.string.core_designsystem_play),
                     onClick = onTogglePlay,
                     size = 56.dp,
+                    style = GlassStyle.Clear,
                 )
             }
         },

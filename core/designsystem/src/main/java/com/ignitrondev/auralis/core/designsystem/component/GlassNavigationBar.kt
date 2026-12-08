@@ -85,7 +85,7 @@ fun GlassNavigationBar(
             GlassSurface(
                 modifier = Modifier.weight(1f).height(BarHeight),
                 shape = AuralisTheme.shapes.capsule,
-                style = GlassStyle.Floating,
+                style = GlassStyle.Thick,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(BarInnerPadding),

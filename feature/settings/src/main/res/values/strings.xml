@@ -42,4 +42,13 @@
     <string name="feature_settings_share_song">Share</string>
     <string name="feature_settings_like_song">Like</string>
     <string name="feature_settings_unlike_song">Remove like</string>
+    <string name="feature_settings_appearance">Appearance</string>
+    <string name="feature_settings_adaptive_theme">Adaptive artwork theme</string>
+    <string name="feature_settings_adaptive_theme_subtitle">Derive atmosphere and glass tint from album art</string>
+    <string name="feature_settings_bg_animation">Background animation</string>
+    <string name="feature_settings_bg_animation_subtitle">Subtle ambient light movement behind glass</string>
+    <string name="feature_settings_reduced_transparency">Reduced transparency</string>
+    <string name="feature_settings_reduced_transparency_subtitle">Use solid surfaces for higher contrast</string>
+    <string name="feature_settings_reduced_motion">Reduced motion</string>
+    <string name="feature_settings_reduced_motion_subtitle">Minimize animations and color transitions</string>
 </resources>

@@ -7,6 +7,7 @@ import com.ignitrondev.auralis.domain.auth.AuthRepository
 import com.ignitrondev.auralis.domain.auth.AuthState
 import com.ignitrondev.auralis.domain.model.LibraryCollection
 import com.ignitrondev.auralis.domain.model.MusicAlbum
+import com.ignitrondev.auralis.domain.player.PlayerController
 import com.ignitrondev.auralis.domain.repository.CatalogException
 import com.ignitrondev.auralis.domain.repository.CatalogRepository
 import com.ignitrondev.auralis.domain.repository.LibraryRepository
@@ -45,6 +46,13 @@ sealed interface OrbitLikedSongsState {
     data class Ready(val cards: List<OrbitCardSpec>) : OrbitLikedSongsState
 }
 
+enum class OrbitBackgroundMode {
+    Original,
+    Adaptive,
+    Artwork,
+    Hybrid,
+}
+
 enum class OrbitCaptureStatus {
     Idle,
     Capturing,
@@ -64,6 +72,8 @@ data class OrbitCameraUiState(
     val source: OrbitSource = OrbitSource.LikedSongs,
     val likedSongs: OrbitLikedSongsState = OrbitLikedSongsState.Loading,
     val lensFacing: Int = CameraSelector.LENS_FACING_FRONT,
+    val backgroundMode: OrbitBackgroundMode = OrbitBackgroundMode.Original,
+    val playingArtworkUri: String? = null,
     val captureStatus: OrbitCaptureStatus = OrbitCaptureStatus.Idle,
     val albumPicker: OrbitAlbumPickerState = OrbitAlbumPickerState(),
 ) {
@@ -75,6 +85,9 @@ data class OrbitCameraUiState(
             OrbitSource.LikedSongs -> null
             is OrbitSource.Album -> current.title
         }
+
+    val featuredArtworkUri: String?
+        get() = playingArtworkUri ?: (source as? OrbitSource.Album)?.artworkUri ?: cards.firstOrNull()?.artworkUri
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -83,11 +96,13 @@ class OrbitCameraViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val catalog: CatalogRepository,
     private val library: LibraryRepository,
+    private val player: PlayerController,
 ) : ViewModel() {
 
     private val reloads = MutableStateFlow(0)
     private val selectedSource = MutableStateFlow<OrbitSource>(OrbitSource.LikedSongs)
     private val lensFacing = MutableStateFlow(CameraSelector.LENS_FACING_FRONT)
+    private val backgroundMode = MutableStateFlow(OrbitBackgroundMode.Original)
     private val captureStatus = MutableStateFlow(OrbitCaptureStatus.Idle)
     private val albumPickerState = MutableStateFlow(OrbitAlbumPickerState())
     private var searchJob: Job? = null
@@ -112,16 +127,31 @@ class OrbitCameraViewModel @Inject constructor(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), OrbitLikedSongsState.Loading)
 
+    private val controlState = combine(lensFacing, backgroundMode, captureStatus, player.state) { lens, mode, capture, playerState ->
+        ControlSnapshot(
+            lensFacing = lens,
+            backgroundMode = mode,
+            captureStatus = capture,
+            playingArtworkUri = playerState.currentTrack?.artworkUri,
+        )
+    }
+
     val state: StateFlow<OrbitCameraUiState> =
-        combine(selectedSource, cardsState, lensFacing, captureStatus, albumPickerState) { source, cards, lens, capture, picker ->
+        combine(selectedSource, cardsState, controlState, albumPickerState) { source, cards, controls, picker ->
             OrbitCameraUiState(
                 source = source,
                 likedSongs = cards,
-                lensFacing = lens,
-                captureStatus = capture,
+                lensFacing = controls.lensFacing,
+                backgroundMode = controls.backgroundMode,
+                playingArtworkUri = controls.playingArtworkUri,
+                captureStatus = controls.captureStatus,
                 albumPicker = picker,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), OrbitCameraUiState())
+
+    fun selectBackgroundMode(mode: OrbitBackgroundMode) {
+        backgroundMode.value = mode
+    }
 
     fun retry() = reloads.update { it + 1 }
 
@@ -242,6 +272,13 @@ class OrbitCameraViewModel @Inject constructor(
     } catch (_: Throwable) {
         OrbitLikedSongsState.Error
     }
+
+    private data class ControlSnapshot(
+        val lensFacing: Int,
+        val backgroundMode: OrbitBackgroundMode,
+        val captureStatus: OrbitCaptureStatus,
+        val playingArtworkUri: String?,
+    )
 
     private companion object {
         const val MAX_ORBIT_CARDS = 5

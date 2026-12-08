@@ -78,7 +78,7 @@ fun GlassMiniPlayer(
             .height(MiniPlayerHeight)
             .pressScale(interactionSource),
         shape = AuralisTheme.shapes.capsule,
-        style = GlassStyle.Floating,
+        style = GlassStyle.Thick,
     ) {
         Row(
             modifier = Modifier
@@ -177,7 +177,7 @@ private fun MiniPlayerControl(
 @Composable
 private fun Modifier.progressLine(progress: () -> Float): Modifier {
     val track = AuralisTheme.colors.borderSubtle
-    val fill = AuralisTheme.colors.contentSecondary
+    val fill = AuralisTheme.adaptive.vibrant
     return drawWithContent {
         drawContent()
         val stroke = ProgressStroke.toPx()

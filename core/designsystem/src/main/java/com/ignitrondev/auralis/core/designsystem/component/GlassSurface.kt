@@ -1,6 +1,3 @@
-/*
- * Copyright (c) 2026 IgnitronDev
- */
 package com.ignitrondev.auralis.core.designsystem.component
 
 import android.os.Build
@@ -16,12 +13,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisColors
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisTheme
+import com.ignitrondev.auralis.core.designsystem.theme.OrbitersColorScheme
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -29,38 +28,18 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.Shadow
 
-/** True inside another glass surface, so nested glass draws a light inner layer. */
 private val LocalInsideGlass = staticCompositionLocalOf { false }
 
-/** Which glass material a [GlassSurface] uses. */
 enum class GlassStyle {
-    /** Blurred and tinted glass for controls and cards. */
     Standard,
-
-    /**
-     * Floating chrome (mini player, navigation bar): barely blurred, a whiter tint, a clearer
-     * outline, and light catching the top and left edges. What is behind shows through, softened
-     * by the white rather than by blur.
-     */
     Floating,
+    Clear,
+    Thin,
+    Thick,
+    Frosted,
+    Adaptive,
 }
 
-/**
- * The base Liquid Glass material (spec section 8.2). Every glass component is built on it.
- *
- * It renders one of three ways:
- * - **Over a backdrop** (inside the overlay of [GlassLayers]): the backdrop is blurred
- *   (Android 12+) and refracted through a lens at the edges (Android 13+), with an even rim and
- *   a soft shadow. Text stays readable because the glass tint includes the theme scrim.
- *   Below Android 12, where blur is unavailable, a near-opaque fallback tint is used instead.
- * - **Without a backdrop**: a flat, opaque-enough fallback fill.
- * - **Nested in another glass surface**: a light inner layer, so glass never stacks heavily.
- *
- * The surface is flat: no gradient sheen. [GlassStyle.Floating] adds edge light, a directional
- * highlight on the rim only. Every variant has a hairline border so the edge stays visible in the
- * light theme. Content gets [AuralisColors.contentPrimary] as its
- * content color. The blur itself is never animated.
- */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
@@ -69,27 +48,40 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = AuralisTheme.colors
-    val floating = style == GlassStyle.Floating
+    val adaptive = AuralisTheme.adaptive
+    val appearance = AuralisTheme.appearance
     val backdrop = LocalGlassBackdrop.current
     val nested = LocalInsideGlass.current
+    val useFloatingBorder = style == GlassStyle.Floating || style == GlassStyle.Clear || style == GlassStyle.Thick || style == GlassStyle.Adaptive
 
     val material = when {
         nested -> Modifier
             .clip(shape)
             .background(colors.selection)
+        appearance.reducedTransparency -> Modifier
+            .clip(shape)
+            .background(colors.surfaceSolid)
         backdrop != null -> {
-            val tint = remember(colors, floating) { glassTint(colors, floating) }
+            val intensity = appearance.glassIntensity.coerceIn(0.4f, 1.3f)
+            val tint = remember(colors, adaptive, style, intensity) {
+                glassTint(colors, adaptive, style, intensity)
+            }
             val shadow = remember(colors) { Shadow(color = colors.shadow) }
-            val highlight = remember(colors, floating) { if (floating) edgeLightHighlight(colors) else FlatRim }
+            val highlight = remember(colors, adaptive, style) {
+                glassHighlight(colors, adaptive, style)
+            }
+            val blurRadius = glassBlurRadius(style) * intensity
+            val lensHeight = glassLensHeight(style) * intensity
+            val lensAmount = glassLensAmount(style) * intensity
             Modifier
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { shape },
                     effects = {
-                        blur((if (floating) FloatingBlurRadius else GlassBlurRadius).toPx())
+                        blur(blurRadius.toPx())
                         lens(
-                            refractionHeight = GlassLensHeight.toPx(),
-                            refractionAmount = GlassLensAmount.toPx(),
+                            refractionHeight = lensHeight.toPx(),
+                            refractionAmount = lensAmount.toPx(),
                         )
                     },
                     highlight = { highlight },
@@ -98,9 +90,28 @@ fun GlassSurface(
                 )
                 .clip(shape)
         }
-        else -> Modifier
-            .clip(shape)
-            .background(colors.surfaceGlassFallback)
+        else -> {
+            val fallbackTint = remember(colors, adaptive, style) {
+                if (style == GlassStyle.Adaptive || style == GlassStyle.Thick || style == GlassStyle.Thin) {
+                    adaptive.glassTint.copy(alpha = 0.22f).compositeOver(colors.surfaceGlassFallback)
+                } else {
+                    colors.surfaceGlassFallback
+                }
+            }
+            Modifier
+                .clip(shape)
+                .background(fallbackTint)
+        }
+    }
+
+    val borderColor = when {
+        useFloatingBorder && backdrop != null && !nested && !appearance.reducedTransparency ->
+            if (style == GlassStyle.Adaptive || style == GlassStyle.Thick) {
+                adaptive.glassHighlight.copy(alpha = 0.36f)
+            } else {
+                colors.borderGlassFloating
+            }
+        else -> colors.borderSubtle
     }
 
     Box(
@@ -108,7 +119,7 @@ fun GlassSurface(
             .then(material)
             .border(
                 width = 1.dp,
-                color = if (floating && backdrop != null && !nested) colors.borderGlassFloating else colors.borderSubtle,
+                color = borderColor,
                 shape = shape,
             ),
     ) {
@@ -121,46 +132,93 @@ fun GlassSurface(
     }
 }
 
-/**
- * Tint drawn over the blurred backdrop. It stacks the glass tint on the theme scrim (dark scrim
- * in dark, light scrim in light) so text stays readable over bright artwork. Without blur
- * (below Android 12) the near-opaque fallback fill is used instead.
- */
-private fun glassTint(colors: AuralisColors, floating: Boolean): Color =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (floating) {
-            colors.surfaceGlassFloating.compositeOver(colors.scrimGlassFloating)
-        } else {
-            colors.surfaceGlass.compositeOver(colors.scrim)
-        }
-    } else {
-        colors.surfaceGlassFallback
-    }
+private fun glassBlurRadius(style: GlassStyle): Dp = when (style) {
+    GlassStyle.Floating, GlassStyle.Clear -> FloatingBlurRadius
+    GlassStyle.Thin -> ThinBlurRadius
+    GlassStyle.Thick -> ThickBlurRadius
+    GlassStyle.Adaptive -> AdaptiveBlurRadius
+    GlassStyle.Frosted -> FrostedBlurRadius
+    GlassStyle.Standard -> GlassBlurRadius
+}
 
-/** Light from the top-left: the rim is bright on the top and left edges and fades towards the bottom right. */
-private fun edgeLightHighlight(colors: AuralisColors) = Highlight(
+private fun glassLensHeight(style: GlassStyle): Dp = when (style) {
+    GlassStyle.Clear -> 12.dp
+    GlassStyle.Thin -> 10.dp
+    GlassStyle.Thick, GlassStyle.Adaptive -> 18.dp
+    GlassStyle.Frosted -> 14.dp
+    GlassStyle.Floating, GlassStyle.Standard -> GlassLensHeight
+}
+
+private fun glassLensAmount(style: GlassStyle): Dp = when (style) {
+    GlassStyle.Clear -> 24.dp
+    GlassStyle.Thin -> 18.dp
+    GlassStyle.Thick, GlassStyle.Adaptive -> 36.dp
+    GlassStyle.Frosted -> 24.dp
+    GlassStyle.Floating, GlassStyle.Standard -> GlassLensAmount
+}
+
+private fun glassTint(
+    colors: AuralisColors,
+    adaptive: OrbitersColorScheme,
+    style: GlassStyle,
+    intensity: Float,
+): Color {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        return colors.surfaceGlassFallback
+    }
+    return when (style) {
+        GlassStyle.Clear -> colors.surfaceGlassFloating.copy(alpha = (0.16f * intensity).coerceIn(0.08f, 0.32f))
+            .compositeOver(colors.scrimGlassFloating.copy(alpha = 0.22f))
+        GlassStyle.Thin -> adaptive.glassTint.copy(alpha = (0.12f * intensity).coerceIn(0.06f, 0.24f))
+            .compositeOver(colors.scrimGlassFloating.copy(alpha = 0.26f))
+        GlassStyle.Thick -> adaptive.glassTint.copy(alpha = (0.18f * intensity).coerceIn(0.08f, 0.30f))
+            .compositeOver(colors.surfaceGlassFloating.compositeOver(colors.scrimGlassFloating))
+        GlassStyle.Adaptive -> adaptive.glassTint.copy(alpha = (0.24f * intensity).coerceIn(0.10f, 0.36f))
+            .compositeOver(colors.scrim.copy(alpha = 0.40f))
+        GlassStyle.Frosted -> colors.surfaceGlass.compositeOver(colors.scrim.copy(alpha = 0.64f))
+        GlassStyle.Floating -> colors.surfaceGlassFloating.compositeOver(colors.scrimGlassFloating)
+        GlassStyle.Standard -> colors.surfaceGlass.compositeOver(colors.scrim)
+    }
+}
+
+private fun glassHighlight(
+    colors: AuralisColors,
+    adaptive: OrbitersColorScheme,
+    style: GlassStyle,
+): Highlight = when (style) {
+    GlassStyle.Floating, GlassStyle.Clear -> edgeLightHighlight(colors.edgeLight)
+    GlassStyle.Thick, GlassStyle.Adaptive -> edgeLightHighlight(adaptive.glassHighlight)
+    GlassStyle.Thin -> Highlight(
+        width = 1.dp,
+        alpha = 0.45f,
+        style = HighlightStyle.Default(
+            color = adaptive.glassHighlight.copy(alpha = 1f),
+            angle = EdgeLightAngle,
+            falloff = EdgeLightFalloff,
+        ),
+    )
+    GlassStyle.Frosted, GlassStyle.Standard -> FlatRim
+}
+
+private fun edgeLightHighlight(edgeColor: Color) = Highlight(
     width = 1.5.dp,
-    alpha = colors.edgeLight.alpha,
-    style = HighlightStyle.Default(color = colors.edgeLight.copy(alpha = 1f), angle = EdgeLightAngle, falloff = EdgeLightFalloff),
+    alpha = edgeColor.alpha,
+    style = HighlightStyle.Default(color = edgeColor.copy(alpha = 1f), angle = EdgeLightAngle, falloff = EdgeLightFalloff),
 )
 
-/** An even rim light around the edge, with no directional gradient. */
 private val FlatRim = Highlight(style = HighlightStyle.Plain())
 
 private val GlassBlurRadius = 12.dp
 private val FloatingBlurRadius = 1.dp
+private val ThinBlurRadius = 4.dp
+private val ThickBlurRadius = 2.dp
+private val AdaptiveBlurRadius = 6.dp
+private val FrostedBlurRadius = 16.dp
 private const val EdgeLightAngle = 45f
 private const val EdgeLightFalloff = 1f
 private val GlassLensHeight = 16.dp
 private val GlassLensAmount = 32.dp
 
-/**
- * A small glass lens, used to mark the selected item inside a glass bar. It refracts the content
- * behind the bar, so selection reads as a piece of glass rather than a flat fill. Without a
- * backdrop it falls back to the flat selection fill.
- *
- * @param alpha Opacity, so the lens can fade in and out without animating the blur.
- */
 @Composable
 internal fun GlassIndicator(
     alpha: () -> Float,
@@ -168,17 +226,22 @@ internal fun GlassIndicator(
     shape: RoundedCornerShape = AuralisTheme.shapes.capsule,
 ) {
     val colors = AuralisTheme.colors
+    val adaptive = AuralisTheme.adaptive
+    val appearance = AuralisTheme.appearance
     val backdrop = LocalGlassBackdrop.current
-    if (backdrop == null) {
+    if (backdrop == null || appearance.reducedTransparency) {
         Box(
             modifier
                 .graphicsLayer { this.alpha = alpha() }
                 .clip(shape)
-                .background(colors.selection),
+                .background(adaptive.glassTint.copy(alpha = 0.28f).compositeOver(colors.selection)),
         )
         return
     }
-    val indicatorHighlight = remember(colors) { edgeLightHighlight(colors) }
+    val indicatorHighlight = remember(adaptive) { edgeLightHighlight(adaptive.glassHighlight) }
+    val indicatorTint = remember(colors, adaptive) {
+        adaptive.glassTint.copy(alpha = 0.24f).compositeOver(colors.selection)
+    }
     Box(
         modifier
             .drawBackdrop(
@@ -194,7 +257,7 @@ internal fun GlassIndicator(
                 highlight = { indicatorHighlight },
                 shadow = null,
                 layerBlock = { this.alpha = alpha() },
-                onDrawSurface = { drawRect(colors.selection) },
+                onDrawSurface = { drawRect(indicatorTint) },
             ),
     )
 }

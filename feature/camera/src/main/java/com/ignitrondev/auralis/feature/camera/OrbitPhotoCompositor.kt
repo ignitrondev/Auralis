@@ -15,12 +15,16 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.camera.core.ImageProxy
+import com.ignitrondev.auralis.core.designsystem.theme.NeutralOrbitersColorScheme
+import com.ignitrondev.auralis.core.designsystem.theme.OrbitersColorScheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 object OrbitPhotoCompositor {
 
@@ -37,6 +41,17 @@ object OrbitPhotoCompositor {
             matrix.postScale(-1f, 1f)
         }
         return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+    }
+
+    fun createBlurredBackdrop(photo: Bitmap): Bitmap {
+        val maxDim = max(photo.width, photo.height).coerceAtLeast(1)
+        val tinyScale = (48f / maxDim).coerceAtMost(1f)
+        val tinyW = (photo.width * tinyScale).roundToInt().coerceAtLeast(12)
+        val tinyH = (photo.height * tinyScale).roundToInt().coerceAtLeast(12)
+        val step1 = Bitmap.createScaledBitmap(photo, tinyW, tinyH, true)
+        val midW = (tinyW * 3).coerceAtMost(photo.width)
+        val midH = (tinyH * 3).coerceAtMost(photo.height)
+        return Bitmap.createScaledBitmap(step1, midW, midH, true)
     }
 
     fun createForegroundCutout(photo: Bitmap, subjectMask: Bitmap?): Bitmap? {
@@ -65,6 +80,10 @@ object OrbitPhotoCompositor {
         phaseRadians: Float,
         subjectBounds: OrbitSubjectBounds?,
         foregroundCutout: Bitmap? = null,
+        blurredBackdrop: Bitmap? = null,
+        backgroundMode: OrbitBackgroundMode = OrbitBackgroundMode.Original,
+        adaptiveScheme: OrbitersColorScheme = NeutralOrbitersColorScheme,
+        artworkBackdrop: Bitmap? = null,
         logoDrawable: Drawable? = null,
         sourceLabel: String? = null,
     ): Bitmap {
@@ -78,6 +97,7 @@ object OrbitPhotoCompositor {
             subjectBounds = subjectBounds,
         )
         val cutout = foregroundCutout ?: createForegroundCutout(photo, subjectMask)
+        val blur = blurredBackdrop ?: createBlurredBackdrop(photo)
         OrbitCardRenderer().drawOrbitScene(
             canvas = canvas,
             cards = cards,
@@ -85,6 +105,12 @@ object OrbitPhotoCompositor {
             placements = placements,
             subjectMask = subjectMask,
             foregroundCutout = cutout,
+            blurredBackground = blur,
+            blurredForeground = blur,
+            backgroundMode = backgroundMode,
+            adaptiveScheme = adaptiveScheme,
+            artworkBackdrop = artworkBackdrop,
+            isLivePreview = false,
             logoDrawable = logoDrawable,
             sourceLabel = sourceLabel,
         )

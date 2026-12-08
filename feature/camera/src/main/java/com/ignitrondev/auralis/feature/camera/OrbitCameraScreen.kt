@@ -103,6 +103,7 @@ import com.ignitrondev.auralis.core.designsystem.component.Artwork
 import com.ignitrondev.auralis.core.designsystem.component.GlassButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassLayers
+import com.ignitrondev.auralis.core.designsystem.component.GlassSegmentedControl
 import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
@@ -120,6 +121,7 @@ private data class PickedGalleryPhoto(
     val bitmap: Bitmap,
     val mask: Bitmap?,
     val foregroundCutout: Bitmap?,
+    val blurredBackdrop: Bitmap,
     val bounds: OrbitSubjectBounds?,
 )
 
@@ -140,6 +142,7 @@ fun OrbitCameraDestination(
         onSelectAlbum = viewModel::selectAlbum,
         onLoadSavedAlbums = viewModel::loadSavedAlbums,
         onAlbumQueryChange = viewModel::onAlbumSearchQueryChange,
+        onSelectBackgroundMode = viewModel::selectBackgroundMode,
         onToggleLens = viewModel::toggleLens,
         onCaptureStarted = viewModel::markCapturing,
         onCaptureResult = viewModel::markCaptureResult,
@@ -158,6 +161,7 @@ fun OrbitCameraScreen(
     onSelectAlbum: (MusicAlbum) -> Unit,
     onLoadSavedAlbums: () -> Unit,
     onAlbumQueryChange: (String) -> Unit,
+    onSelectBackgroundMode: (OrbitBackgroundMode) -> Unit,
     onToggleLens: () -> Unit,
     onCaptureStarted: () -> Unit,
     onCaptureResult: (Boolean) -> Unit,
@@ -193,12 +197,14 @@ fun OrbitCameraScreen(
         scope.launch {
             val loaded = withContext(Dispatchers.Default) {
                 val bitmap = loadGalleryBitmap(context, uri) ?: return@withContext null
-                val segmentation = SingleImageSelfieSegmenter.segment(bitmap)
+                val segmentation = SingleImageSelfieSegmenter.segment(bitmap, cacheKey = uri.toString())
                 val cutout = OrbitPhotoCompositor.createForegroundCutout(bitmap, segmentation?.mask)
+                val blurred = OrbitPhotoCompositor.createBlurredBackdrop(bitmap)
                 PickedGalleryPhoto(
                     bitmap = bitmap,
                     mask = segmentation?.mask,
                     foregroundCutout = cutout,
+                    blurredBackdrop = blurred,
                     bounds = segmentation?.subjectBounds,
                 )
             }
@@ -251,6 +257,7 @@ fun OrbitCameraScreen(
                 onSelectAlbum = onSelectAlbum,
                 onLoadSavedAlbums = onLoadSavedAlbums,
                 onAlbumQueryChange = onAlbumQueryChange,
+                onSelectBackgroundMode = onSelectBackgroundMode,
                 onToggleLens = onToggleLens,
                 onCaptureStarted = onCaptureStarted,
                 onCaptureResult = onCaptureResult,
@@ -290,6 +297,7 @@ private fun ActiveOrbitCameraView(
     onSelectAlbum: (MusicAlbum) -> Unit,
     onLoadSavedAlbums: () -> Unit,
     onAlbumQueryChange: (String) -> Unit,
+    onSelectBackgroundMode: (OrbitBackgroundMode) -> Unit,
     onToggleLens: () -> Unit,
     onCaptureStarted: () -> Unit,
     onCaptureResult: (Boolean) -> Unit,
@@ -298,6 +306,7 @@ private fun ActiveOrbitCameraView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val adaptiveScheme = AuralisTheme.adaptive
 
     val renderer = remember { OrbitCardRenderer() }
     val liveSegmenter = remember { LiveSelfieSegmenter() }
@@ -306,6 +315,18 @@ private fun ActiveOrbitCameraView(
         ResourcesCompat.getDrawable(context.resources, DesignR.drawable.orbiters_mark, null)
     }
     var showSourcePicker by remember { mutableStateOf(false) }
+    var featuredArtworkBackdrop by remember { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(state.featuredArtworkUri) {
+        val uri = state.featuredArtworkUri
+        featuredArtworkBackdrop = if (uri.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                loadArtworkBitmap(context, uri)?.let { OrbitPhotoCompositor.createBlurredBackdrop(it) }
+            }
+        }
+    }
 
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
@@ -507,6 +528,9 @@ private fun ActiveOrbitCameraView(
         val frozenPhase = orbitPhase
         val frozenCards = currentCards
         val frozenArtworks = artworks
+        val frozenMode = state.backgroundMode
+        val frozenScheme = adaptiveScheme
+        val frozenArtworkBg = featuredArtworkBackdrop
 
         onCaptureStarted()
         flashVisible = true
@@ -521,6 +545,10 @@ private fun ActiveOrbitCameraView(
                     phaseRadians = frozenPhase,
                     subjectBounds = selected.bounds,
                     foregroundCutout = selected.foregroundCutout,
+                    blurredBackdrop = selected.blurredBackdrop,
+                    backgroundMode = frozenMode,
+                    adaptiveScheme = frozenScheme,
+                    artworkBackdrop = frozenArtworkBg,
                     logoDrawable = orbitersLogo?.constantState?.newDrawable()?.mutate() ?: orbitersLogo,
                     sourceLabel = state.sourceLabel,
                 )
@@ -539,6 +567,9 @@ private fun ActiveOrbitCameraView(
         val frozenCards = currentCards
         val frozenArtworks = artworks
         val frozenBounds = liveSubjectBounds
+        val frozenMode = state.backgroundMode
+        val frozenScheme = adaptiveScheme
+        val frozenArtworkBg = featuredArtworkBackdrop
         val mirrorFront = currentLensFacing == CameraSelector.LENS_FACING_FRONT
 
         onCaptureStarted()
@@ -556,7 +587,7 @@ private fun ActiveOrbitCameraView(
                                 image.close()
                             } ?: return@withContext false
 
-                            val segmentation = if (frozenCards.isNotEmpty()) {
+                            val segmentation = if (frozenCards.isNotEmpty() || frozenMode != OrbitBackgroundMode.Original) {
                                 SingleImageSelfieSegmenter.segment(photo)
                             } else {
                                 null
@@ -568,6 +599,9 @@ private fun ActiveOrbitCameraView(
                                 artworks = frozenArtworks,
                                 phaseRadians = frozenPhase,
                                 subjectBounds = segmentation?.subjectBounds ?: frozenBounds,
+                                backgroundMode = frozenMode,
+                                adaptiveScheme = frozenScheme,
+                                artworkBackdrop = frozenArtworkBg,
                                 logoDrawable = orbitersLogo?.constantState?.newDrawable()?.mutate() ?: orbitersLogo,
                                 sourceLabel = state.sourceLabel,
                             )
@@ -695,9 +729,9 @@ private fun ActiveOrbitCameraView(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = AuralisTheme.spacing.xl, start = AuralisTheme.spacing.xl, end = AuralisTheme.spacing.xl),
+                    .padding(bottom = AuralisTheme.spacing.xl, start = AuralisTheme.spacing.lg, end = AuralisTheme.spacing.lg),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.md),
             ) {
                 val ultrawideLabel = OrbitLayoutEngine.formatUltrawideLabel(minZoomRatio)
                 if (ultrawideLabel != null && !cameraUnavailable && !isGalleryMode) {
@@ -711,8 +745,23 @@ private fun ActiveOrbitCameraView(
                     )
                 }
 
+                GlassSegmentedControl(
+                    options = OrbitBackgroundMode.entries,
+                    selected = state.backgroundMode,
+                    labelOf = { mode ->
+                        when (mode) {
+                            OrbitBackgroundMode.Original -> stringResource(R.string.feature_camera_bg_original)
+                            OrbitBackgroundMode.Adaptive -> stringResource(R.string.feature_camera_bg_adaptive)
+                            OrbitBackgroundMode.Artwork -> stringResource(R.string.feature_camera_bg_artwork)
+                            OrbitBackgroundMode.Hybrid -> stringResource(R.string.feature_camera_bg_hybrid)
+                        }
+                    },
+                    onSelect = onSelectBackgroundMode,
+                    modifier = Modifier.padding(horizontal = AuralisTheme.spacing.xs),
+                )
+
                 Box(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = AuralisTheme.spacing.xs),
                     contentAlignment = Alignment.Center,
                 ) {
                     GlassIconButton(
@@ -757,12 +806,19 @@ private fun ActiveOrbitCameraView(
                     modifier = Modifier.fillMaxSize(),
                 )
                 Canvas(modifier = Modifier.fillMaxSize()) {
+                    val mappedBounds = OrbitLayoutEngine.mapBoundsToViewport(
+                        bounds = activeBounds,
+                        sourceWidth = pickedPhoto.bitmap.width,
+                        sourceHeight = pickedPhoto.bitmap.height,
+                        viewportWidth = size.width,
+                        viewportHeight = size.height,
+                    )
                     val placements = OrbitLayoutEngine.computePlacements(
                         count = state.cards.size,
                         phaseRadians = orbitPhase,
                         viewportWidth = size.width,
                         viewportHeight = size.height,
-                        subjectBounds = activeBounds,
+                        subjectBounds = mappedBounds,
                     )
                     renderer.drawOrbitScene(
                         canvas = drawContext.canvas.nativeCanvas,
@@ -771,6 +827,12 @@ private fun ActiveOrbitCameraView(
                         placements = placements,
                         subjectMask = activeMask,
                         foregroundCutout = pickedPhoto.foregroundCutout,
+                        blurredBackground = pickedPhoto.blurredBackdrop,
+                        blurredForeground = pickedPhoto.blurredBackdrop,
+                        backgroundMode = state.backgroundMode,
+                        adaptiveScheme = adaptiveScheme,
+                        artworkBackdrop = featuredArtworkBackdrop,
+                        isLivePreview = false,
                     )
                 }
             } else if (cameraUnavailable) {
@@ -800,12 +862,23 @@ private fun ActiveOrbitCameraView(
                 )
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
+                    val mappedBounds = if (activeMask != null && !activeMask.isRecycled) {
+                        OrbitLayoutEngine.mapBoundsToViewport(
+                            bounds = activeBounds,
+                            sourceWidth = activeMask.width,
+                            sourceHeight = activeMask.height,
+                            viewportWidth = size.width,
+                            viewportHeight = size.height,
+                        )
+                    } else {
+                        activeBounds
+                    }
                     val placements = OrbitLayoutEngine.computePlacements(
                         count = state.cards.size,
                         phaseRadians = orbitPhase,
                         viewportWidth = size.width,
                         viewportHeight = size.height,
-                        subjectBounds = activeBounds,
+                        subjectBounds = mappedBounds,
                     )
                     renderer.drawOrbitScene(
                         canvas = drawContext.canvas.nativeCanvas,
@@ -814,6 +887,10 @@ private fun ActiveOrbitCameraView(
                         placements = placements,
                         subjectMask = activeMask,
                         foregroundCutout = null,
+                        backgroundMode = state.backgroundMode,
+                        adaptiveScheme = adaptiveScheme,
+                        artworkBackdrop = featuredArtworkBackdrop,
+                        isLivePreview = true,
                     )
                 }
             }

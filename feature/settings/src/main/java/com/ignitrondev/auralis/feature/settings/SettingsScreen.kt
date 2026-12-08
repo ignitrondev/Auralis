@@ -56,9 +56,11 @@ import com.ignitrondev.auralis.core.designsystem.component.GlassButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassCard
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
+import com.ignitrondev.auralis.core.designsystem.component.GlassSwitch
 import com.ignitrondev.auralis.core.designsystem.component.LocalBottomChromePadding
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisTheme
+import com.ignitrondev.auralis.core.designsystem.theme.OrbitersAppearanceStore
 import com.ignitrondev.auralis.core.ui.LoadingState
 import com.ignitrondev.auralis.core.ui.MessageState
 import com.ignitrondev.auralis.domain.auth.AuthState
@@ -90,6 +92,10 @@ fun SettingsScreen(
         Text(stringResource(R.string.feature_settings_account), style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             AccountContent(state = state, onSignIn = onSignIn, onSignOut = viewModel::signOut)
+        }
+        Text(stringResource(R.string.feature_settings_appearance), style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            AppearanceContent()
         }
         Text(stringResource(R.string.feature_settings_updates), style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -416,6 +422,78 @@ private fun SettingsActionRow(
                 modifier = Modifier.size(18.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun AppearanceContent() {
+    val context = LocalContext.current
+    val appearance by OrbitersAppearanceStore.state.collectAsStateWithLifecycle()
+    val colors = AuralisTheme.colors
+    val spacing = AuralisTheme.spacing
+
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        SettingsToggleRow(
+            title = stringResource(R.string.feature_settings_adaptive_theme),
+            subtitle = stringResource(R.string.feature_settings_adaptive_theme_subtitle),
+            checked = appearance.adaptiveArtworkTheme,
+            onCheckedChange = { enabled ->
+                OrbitersAppearanceStore.update(context) { it.copy(adaptiveArtworkTheme = enabled) }
+            },
+        )
+        HorizontalDivider(color = colors.borderSubtle)
+        SettingsToggleRow(
+            title = stringResource(R.string.feature_settings_bg_animation),
+            subtitle = stringResource(R.string.feature_settings_bg_animation_subtitle),
+            checked = appearance.backgroundAnimation,
+            onCheckedChange = { enabled ->
+                OrbitersAppearanceStore.update(context) { it.copy(backgroundAnimation = enabled) }
+            },
+        )
+        HorizontalDivider(color = colors.borderSubtle)
+        SettingsToggleRow(
+            title = stringResource(R.string.feature_settings_reduced_transparency),
+            subtitle = stringResource(R.string.feature_settings_reduced_transparency_subtitle),
+            checked = appearance.reducedTransparency,
+            onCheckedChange = { enabled ->
+                OrbitersAppearanceStore.update(context) { it.copy(reducedTransparency = enabled) }
+            },
+        )
+        HorizontalDivider(color = colors.borderSubtle)
+        SettingsToggleRow(
+            title = stringResource(R.string.feature_settings_reduced_motion),
+            subtitle = stringResource(R.string.feature_settings_reduced_motion_subtitle),
+            checked = appearance.reducedMotion,
+            onCheckedChange = { enabled ->
+                OrbitersAppearanceStore.update(context) { it.copy(reducedMotion = enabled) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = AuralisTheme.colors
+    val spacing = AuralisTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AuralisTheme.shapes.medium)
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = spacing.xs, horizontal = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+            Text(text = title, style = AuralisTheme.typography.itemTitle, color = colors.contentPrimary)
+            Text(text = subtitle, style = AuralisTheme.typography.bodySmall, color = colors.contentSecondary)
+        }
+        GlassSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

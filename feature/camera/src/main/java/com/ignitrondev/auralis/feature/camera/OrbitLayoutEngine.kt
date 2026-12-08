@@ -29,15 +29,18 @@ data class OrbitCardPlacement(
     val scale: Float,
     val rotationYDeg: Float,
     val rotationZDeg: Float,
+    val angleRadians: Float,
     val alpha: Float,
     val depth: Float,
     val isBehindSubject: Boolean,
+    val occlusionWeight: Float,
 )
 
 object OrbitLayoutEngine {
 
     const val ULTRA_WIDE_THRESHOLD = 0.95f
     const val DEFAULT_ORBIT_SPEED_RAD_PER_SEC = 0.42f
+    const val DEPTH_TRANSITION_HALF_WIDTH = 0.10f
 
     fun computePlacements(
         count: Int,
@@ -77,10 +80,11 @@ object OrbitLayoutEngine {
 
             val x = ringCenterX + cosA * radiusX
             val y = ringCenterY + sinA * radiusY - (1f - normalizedDepth) * shoulderLift
-            val scale = lerp(0.74f, 1.08f, normalizedDepth)
+            val scale = lerp(0.76f, 1.08f, normalizedDepth)
             val rotationY = -cosA * 26f
             val rotationZ = cosA * 6.5f
-            val alpha = lerp(0.84f, 1.0f, normalizedDepth)
+            val alpha = lerp(0.88f, 1.0f, normalizedDepth)
+            val occlusionWeight = computeOcclusionWeight(depth)
 
             OrbitCardPlacement(
                 index = index,
@@ -89,11 +93,52 @@ object OrbitLayoutEngine {
                 scale = scale,
                 rotationYDeg = rotationY,
                 rotationZDeg = rotationZ,
+                angleRadians = angle,
                 alpha = alpha,
                 depth = depth,
                 isBehindSubject = depth < 0f,
+                occlusionWeight = occlusionWeight,
             )
         }.sortedBy { it.depth }
+    }
+
+    fun computeOcclusionWeight(depth: Float): Float {
+        val half = DEPTH_TRANSITION_HALF_WIDTH
+        if (depth <= -half) return 1f
+        if (depth >= half) return 0f
+        val t = (depth + half) / (2f * half)
+        val smooth = t * t * (3f - 2f * t)
+        return (1f - smooth).coerceIn(0f, 1f)
+    }
+
+    fun mapBoundsToViewport(
+        bounds: OrbitSubjectBounds?,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        viewportWidth: Float,
+        viewportHeight: Float,
+    ): OrbitSubjectBounds? {
+        if (bounds == null) return null
+        if (sourceWidth <= 0 || sourceHeight <= 0 || viewportWidth <= 0f || viewportHeight <= 0f) {
+            return bounds
+        }
+        val srcW = sourceWidth.toFloat()
+        val srcH = sourceHeight.toFloat()
+        val scale = max(viewportWidth / srcW, viewportHeight / srcH)
+        val dx = (viewportWidth - srcW * scale) * 0.5f
+        val dy = (viewportHeight - srcH * scale) * 0.5f
+
+        val mappedCenterX = ((bounds.centerX * srcW * scale) + dx) / viewportWidth
+        val mappedCenterY = ((bounds.centerY * srcH * scale) + dy) / viewportHeight
+        val mappedWidth = (bounds.width * srcW * scale) / viewportWidth
+        val mappedHeight = (bounds.height * srcH * scale) / viewportHeight
+
+        return OrbitSubjectBounds(
+            centerX = mappedCenterX.coerceIn(0f, 1f),
+            centerY = mappedCenterY.coerceIn(0f, 1f),
+            width = mappedWidth.coerceIn(0.1f, 1f),
+            height = mappedHeight.coerceIn(0.1f, 1f),
+        )
     }
 
     fun formatUltrawideLabel(minZoomRatio: Float): String? {

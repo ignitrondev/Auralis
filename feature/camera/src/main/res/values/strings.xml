@@ -29,4 +29,8 @@
     <string name="feature_camera_no_albums">No albums found</string>
     <string name="feature_camera_loading_source">Loading tracks…</string>
     <string name="feature_camera_error_source">Could not load tracks</string>
+    <string name="feature_camera_bg_original">Original</string>
+    <string name="feature_camera_bg_adaptive">Adaptive</string>
+    <string name="feature_camera_bg_artwork">Artwork</string>
+    <string name="feature_camera_bg_hybrid">Hybrid</string>
 </resources>

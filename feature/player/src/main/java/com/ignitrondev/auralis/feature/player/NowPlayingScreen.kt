@@ -639,7 +639,7 @@ private fun PlayerPanel(
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = AuralisTheme.shapes.extraLarge,
-        style = GlassStyle.Floating,
+        style = GlassStyle.Thick,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = spacing.xl, vertical = spacing.lg),
@@ -730,6 +730,10 @@ private fun PlayerPanel(
                     onClick = viewModel::togglePlayPause,
                     size = 72.dp,
                     iconSize = 48.dp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(AuralisTheme.adaptive.vibrant.copy(alpha = 0.22f))
+                        .border(1.dp, AuralisTheme.adaptive.glassHighlight.copy(alpha = 0.55f), CircleShape),
                 )
                 TransportButton(
                     icon = AuralisIcons.SkipNext,
@@ -814,7 +818,7 @@ private fun AudioOutputBadge(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = colors.contentPrimary,
+            tint = if (route.kind == AudioOutputKind.Speaker) colors.contentPrimary else AuralisTheme.adaptive.vibrant,
             modifier = Modifier.size(14.dp),
         )
         Text(

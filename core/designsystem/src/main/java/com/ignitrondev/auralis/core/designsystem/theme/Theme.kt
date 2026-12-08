@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.compositeOver
 @Composable
 fun AuralisTheme(
     themeMode: ThemeMode = ThemeMode.Dark,
+    colorSchemeOverride: OrbitersColorScheme = NeutralOrbitersColorScheme,
+    appearance: OrbitersAppearanceSettings = OrbitersAppearanceSettings(),
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -34,12 +36,15 @@ fun AuralisTheme(
         ThemeMode.System -> isSystemInDarkTheme()
     }
     val colors = if (dark) DarkAuralisColors else LightAuralisColors
-    val reducedMotion = rememberReducedMotion()
-    val motion = remember(reducedMotion) { AuralisMotion(reducedMotion) }
+    val systemReducedMotion = rememberReducedMotion()
+    val effectiveReducedMotion = systemReducedMotion || appearance.reducedMotion
+    val motion = remember(effectiveReducedMotion) { AuralisMotion(effectiveReducedMotion) }
     val colorScheme = remember(colors) { colors.toMaterialColorScheme() }
 
     CompositionLocalProvider(
         LocalAuralisColors provides colors,
+        LocalOrbitersColorScheme provides colorSchemeOverride,
+        LocalOrbitersAppearance provides appearance.copy(reducedMotion = effectiveReducedMotion),
         LocalAuralisTypography provides DefaultAuralisTypography,
         LocalAuralisShapes provides DefaultAuralisShapes,
         LocalAuralisSpacing provides AuralisSpacing(),
@@ -54,10 +59,13 @@ fun AuralisTheme(
     }
 }
 
-/** Access to the current Auralis tokens, for example `AuralisTheme.colors.contentPrimary`. */
 object AuralisTheme {
     val colors: AuralisColors
         @Composable @ReadOnlyComposable get() = LocalAuralisColors.current
+    val adaptive: OrbitersColorScheme
+        @Composable @ReadOnlyComposable get() = LocalOrbitersColorScheme.current
+    val appearance: OrbitersAppearanceSettings
+        @Composable @ReadOnlyComposable get() = LocalOrbitersAppearance.current
     val typography: AuralisTypography
         @Composable @ReadOnlyComposable get() = LocalAuralisTypography.current
     val shapes: AuralisShapes

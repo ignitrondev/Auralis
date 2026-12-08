@@ -3,6 +3,7 @@ package com.ignitrondev.auralis.feature.camera
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageProxy
@@ -22,6 +23,8 @@ import kotlin.math.roundToInt
 data class SegmentationResult(
     val mask: Bitmap,
     val subjectBounds: OrbitSubjectBounds?,
+    val sourceWidth: Int,
+    val sourceHeight: Int,
 )
 
 class LiveSelfieSegmenter {
@@ -64,6 +67,7 @@ class LiveSelfieSegmenter {
                             segmentationMask = mask,
                             rotationDegrees = 0,
                             mirrorHorizontally = mirrorHorizontally,
+                            smoothEdges = false,
                         )
                         if (result != null) {
                             onResult(result)
@@ -99,8 +103,14 @@ class LiveSelfieSegmenter {
 object SingleImageSelfieSegmenter {
 
     private const val MAX_SEGMENTATION_DIMENSION = 512
+    private val cache = LruCache<String, SegmentationResult>(4)
 
-    suspend fun segment(bitmap: Bitmap): SegmentationResult? {
+    suspend fun segment(bitmap: Bitmap, cacheKey: String? = null): SegmentationResult? {
+        if (cacheKey != null) {
+            cache.get(cacheKey)?.let { cached ->
+                if (!cached.mask.isRecycled) return cached
+            }
+        }
         val segmenter = try {
             Segmentation.getClient(
                 SelfieSegmenterOptions.Builder()
@@ -125,7 +135,18 @@ object SingleImageSelfieSegmenter {
                     if (continuation.isActive) continuation.resume(null)
                 }
             }
-            mask?.let { buildSegmentationResult(it, rotationDegrees = 0, mirrorHorizontally = false) }
+            val built = mask?.let {
+                buildSegmentationResult(
+                    segmentationMask = it,
+                    rotationDegrees = 0,
+                    mirrorHorizontally = false,
+                    smoothEdges = true,
+                )
+            }
+            if (built != null && cacheKey != null) {
+                cache.put(cacheKey, built)
+            }
+            built
         } catch (_: Throwable) {
             null
         } finally {
@@ -150,6 +171,7 @@ internal fun buildSegmentationResult(
     segmentationMask: SegmentationMask,
     rotationDegrees: Int,
     mirrorHorizontally: Boolean,
+    smoothEdges: Boolean,
 ): SegmentationResult? = try {
     val width = segmentationMask.width
     val height = segmentationMask.height
@@ -162,6 +184,12 @@ internal fun buildSegmentationResult(
         if (buffer.remaining() < pixelCount * 4) {
             null
         } else {
+            val confidences = FloatArray(pixelCount)
+            for (i in 0 until pixelCount) {
+                confidences[i] = buffer.float
+            }
+
+            val refined = if (smoothEdges) smoothConfidenceMask(confidences, width, height) else confidences
             val pixels = IntArray(pixelCount)
             var minX = width
             var maxX = -1
@@ -172,11 +200,10 @@ internal fun buildSegmentationResult(
             for (y in 0 until height) {
                 val rowOffset = y * width
                 for (x in 0 until width) {
-                    val confidence = buffer.float
-                    val feathered = ((confidence - 0.35f) / 0.20f).coerceIn(0f, 1f)
-                    val alpha = (feathered * 255f).toInt()
-                    pixels[rowOffset + x] = Color.argb(alpha, 0, 0, 0)
-                    if (confidence >= 0.50f) {
+                    val c = refined[rowOffset + x]
+                    val alpha = (smoothstep(0.34f, 0.64f, c) * 255f).roundToInt().coerceIn(0, 255)
+                    pixels[rowOffset + x] = Color.argb(alpha, 255, 255, 255)
+                    if (c >= 0.50f) {
                         foregroundCount++
                         if (x < minX) minX = x
                         if (x > maxX) maxX = x
@@ -202,7 +229,7 @@ internal fun buildSegmentationResult(
                 rawBitmap
             }
 
-            val minForegroundPixels = (pixelCount * 0.02f).toInt()
+            val minForegroundPixels = (pixelCount * 0.015f).toInt()
             val bounds = if (foregroundCount >= minForegroundPixels && maxX > minX && maxY > minY) {
                 val normLeft = minX.toFloat() / width
                 val normRight = maxX.toFloat() / width
@@ -220,9 +247,44 @@ internal fun buildSegmentationResult(
                 null
             }
 
-            SegmentationResult(mask = orientedBitmap, subjectBounds = bounds)
+            SegmentationResult(
+                mask = orientedBitmap,
+                subjectBounds = bounds,
+                sourceWidth = orientedBitmap.width,
+                sourceHeight = orientedBitmap.height,
+            )
         }
     }
 } catch (_: Throwable) {
     null
+}
+
+private fun smoothConfidenceMask(input: FloatArray, width: Int, height: Int): FloatArray {
+    if (width < 3 || height < 3) return input
+    val output = FloatArray(input.size)
+    for (y in 0 until height) {
+        val yPrev = max(0, y - 1) * width
+        val yCurr = y * width
+        val yNext = min(height - 1, y + 1) * width
+        for (x in 0 until width) {
+            val xPrev = max(0, x - 1)
+            val xNext = min(width - 1, x + 1)
+            val center = input[yCurr + x]
+            if (center <= 0.04f || center >= 0.96f) {
+                output[yCurr + x] = center
+            } else {
+                val sum =
+                    input[yPrev + xPrev] + input[yPrev + x] * 2f + input[yPrev + xNext] +
+                        input[yCurr + xPrev] * 2f + center * 4f + input[yCurr + xNext] * 2f +
+                        input[yNext + xPrev] + input[yNext + x] * 2f + input[yNext + xNext]
+                output[yCurr + x] = sum / 16f
+            }
+        }
+    }
+    return output
+}
+
+private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }

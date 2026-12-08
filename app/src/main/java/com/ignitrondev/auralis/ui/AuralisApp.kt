@@ -15,10 +15,16 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
+import com.ignitrondev.auralis.core.designsystem.component.OrbitersAtmosphere
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
+import com.ignitrondev.auralis.core.designsystem.theme.LocalOrbitersAppearance
+import com.ignitrondev.auralis.core.designsystem.theme.LocalOrbitersColorScheme
+import com.ignitrondev.auralis.core.designsystem.theme.OrbitersAppearanceStore
+import com.ignitrondev.auralis.core.designsystem.theme.rememberAdaptiveOrbitersColorScheme
 import com.ignitrondev.auralis.feature.camera.navigation.OrbitCameraRoute
 import com.ignitrondev.auralis.feature.search.R as SearchR
 import com.ignitrondev.auralis.feature.search.navigation.SearchRoute
@@ -91,11 +97,19 @@ fun AuralisApp(
     navController: NavHostController = rememberNavController(),
     appViewModel: AppViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(context) { OrbitersAppearanceStore.load(context) }
+    val appearance by OrbitersAppearanceStore.state.collectAsStateWithLifecycle()
     val player = appViewModel.player
     val playerState by player.state.collectAsStateWithLifecycle()
     val availableUpdate by appViewModel.availableUpdate.collectAsStateWithLifecycle()
     val updateBadge = availableUpdate?.let { stringResource(R.string.settings_update_badge, it.version.toString()) }
     val track = playerState.currentTrack
+    val adaptiveScheme = rememberAdaptiveOrbitersColorScheme(
+        artworkUri = track?.artworkUri,
+        enabled = appearance.adaptiveArtworkTheme,
+        reducedMotion = appearance.reducedMotion,
+    )
     val spacing = AuralisTheme.spacing
     val motion = AuralisTheme.motion
     val currentDestination = navController.currentBackStackEntryAsState().value?.destination
@@ -119,7 +133,11 @@ fun AuralisApp(
     // The container's corners: the mini player's capsule while small, square once full screen.
     val containerCorner by animateDpAsState(if (showPlayer) 0.dp else MiniPlayerHeight / 2, motion.fade(), label = "player corner")
 
-    SharedTransitionLayout(modifier = modifier.fillMaxSize()) {
+    CompositionLocalProvider(
+        LocalOrbitersColorScheme provides adaptiveScheme,
+        LocalOrbitersAppearance provides appearance,
+    ) {
+        SharedTransitionLayout(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
             GlassLayers(
                 modifier = Modifier
@@ -132,7 +150,7 @@ fun AuralisApp(
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
                                 .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + spacing.md)
-                                .background(Brush.verticalGradient(listOf(AuralisTheme.colors.background, Color.Transparent))),
+                                .background(Brush.verticalGradient(listOf(adaptiveScheme.background.copy(alpha = 0.86f), Color.Transparent))),
                         )
                     }
                     AnimatedVisibility(
@@ -192,7 +210,7 @@ fun AuralisApp(
                                 contentDescription = label,
                                 onClick = { navController.navigateToSearch(navOptions { launchSingleTop = true }) },
                                 size = 64.dp,
-                                style = GlassStyle.Floating,
+                                style = GlassStyle.Thick,
                                 modifier = Modifier.searchPill(this@SharedTransitionLayout, dockVisibility),
                             ) {
                                 Icon(
@@ -215,14 +233,19 @@ fun AuralisApp(
                     }
                 },
             ) {
-                CompositionLocalProvider(LocalBottomChromePadding provides chromePadding) {
-                    AuralisNavHost(
-                        navController = navController,
-                        player = player,
-                        searchPillModifier = { Modifier.searchPill(this@SharedTransitionLayout, this) },
-                        searchIconModifier = { Modifier.searchGlyph(this@SharedTransitionLayout, this) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (!inCamera) {
+                        OrbitersAtmosphere()
+                    }
+                    CompositionLocalProvider(LocalBottomChromePadding provides chromePadding) {
+                        AuralisNavHost(
+                            navController = navController,
+                            player = player,
+                            searchPillModifier = { Modifier.searchPill(this@SharedTransitionLayout, this) },
+                            searchIconModifier = { Modifier.searchGlyph(this@SharedTransitionLayout, this) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
             AnimatedVisibility(visible = showPlayer, enter = motion.enter, exit = motion.exit) {
@@ -237,6 +260,7 @@ fun AuralisApp(
                     revealModifier = Modifier.animateEnterExit(enter = motion.reveal, exit = motion.conceal),
                 )
             }
+        }
         }
     }
 }

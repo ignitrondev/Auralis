@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ignitrondev.auralis.core.designsystem.component.GlassButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassCard
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
+import com.ignitrondev.auralis.core.designsystem.component.GlassSegmentedControl
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.component.LocalBottomChromePadding
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
@@ -165,10 +166,10 @@ private fun Achievements(streak: ListeningStreak) {
                         modifier = Modifier
                             .size(44.dp)
                             .clip(AuralisTheme.shapes.capsule)
-                            .background(if (streak.current > 0) colors.contentPrimary else colors.selection)
+                            .background(if (streak.current > 0) AuralisTheme.adaptive.vibrant.copy(alpha = 0.28f) else colors.selection)
                             .border(
                                 1.dp,
-                                if (streak.current > 0) colors.contentPrimary else colors.borderSubtle,
+                                if (streak.current > 0) AuralisTheme.adaptive.glassHighlight.copy(alpha = 0.7f) else colors.borderSubtle,
                                 AuralisTheme.shapes.capsule,
                             ),
                         contentAlignment = Alignment.Center,
@@ -176,7 +177,7 @@ private fun Achievements(streak: ListeningStreak) {
                         Icon(
                             imageVector = AuralisIcons.Flame,
                             contentDescription = null,
-                            tint = if (streak.current > 0) colors.background else colors.contentSecondary,
+                            tint = if (streak.current > 0) AuralisTheme.adaptive.vibrant else colors.contentSecondary,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -437,9 +438,17 @@ private fun StreakStatTile(value: String, label: String, modifier: Modifier = Mo
     }
 }
 
+private enum class LibraryFilter {
+    All,
+    Playlists,
+    Albums,
+    Artists,
+}
+
 @Composable
 private fun LibraryContentList(content: LibraryContent, actions: CatalogActions, onOpenCollection: (LibraryCollection) -> Unit) {
     val spacing = AuralisTheme.spacing
+    var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
     val likedMusic = MusicPlaylist(
         id = LibraryRepository.LIKED_MUSIC_PLAYLIST_ID,
         sourceId = "youtube",
@@ -449,48 +458,76 @@ private fun LibraryContentList(content: LibraryContent, actions: CatalogActions,
     )
     val titles = LibraryCollection.entries.associateWith { stringResource(it.title) }
     val emptyHistory = stringResource(R.string.feature_library_history_empty)
-    LazyColumn(
-        contentPadding = PaddingValues(top = spacing.lg, bottom = LocalBottomChromePadding.current + spacing.xl),
-    ) {
-        item(key = "liked") {
-            CatalogRow(
-                item = likedMusic,
-                onClick = actions.onClick(likedMusic),
-                subtitle = stringResource(R.string.feature_library_liked_music_subtitle),
-                leadingIcon = AuralisIcons.Liked,
-            )
-        }
-        // Playlists, albums, artists: the first page of each, with See all for the rest.
-        LibraryCollection.entries.forEach { collection ->
-            val items = content.items(collection)
-            if (items.isNotEmpty()) {
-                item(key = collection.name) {
-                    SectionCarousel(
-                        section = CatalogSection(titles.getValue(collection), items),
-                        actions = actions,
-                        modifier = Modifier.padding(top = spacing.xl),
-                        onSeeAll = { onOpenCollection(collection) },
+    val visibleCollections = when (filter) {
+        LibraryFilter.All -> LibraryCollection.entries
+        LibraryFilter.Playlists -> listOf(LibraryCollection.PLAYLISTS)
+        LibraryFilter.Albums -> listOf(LibraryCollection.ALBUMS)
+        LibraryFilter.Artists -> listOf(LibraryCollection.ARTISTS)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        GlassSegmentedControl(
+            options = LibraryFilter.entries,
+            selected = filter,
+            labelOf = { option ->
+                when (option) {
+                    LibraryFilter.All -> stringResource(R.string.feature_library_filter_all)
+                    LibraryFilter.Playlists -> titles.getValue(LibraryCollection.PLAYLISTS)
+                    LibraryFilter.Albums -> titles.getValue(LibraryCollection.ALBUMS)
+                    LibraryFilter.Artists -> titles.getValue(LibraryCollection.ARTISTS)
+                }
+            },
+            onSelect = { filter = it },
+            modifier = Modifier
+                .padding(horizontal = spacing.screenGutter)
+                .padding(top = spacing.sm, bottom = spacing.xs),
+        )
+        LazyColumn(
+            contentPadding = PaddingValues(top = spacing.md, bottom = LocalBottomChromePadding.current + spacing.xl),
+        ) {
+            if (filter == LibraryFilter.All || filter == LibraryFilter.Playlists) {
+                item(key = "liked") {
+                    CatalogRow(
+                        item = likedMusic,
+                        onClick = actions.onClick(likedMusic),
+                        subtitle = stringResource(R.string.feature_library_liked_music_subtitle),
+                        leadingIcon = AuralisIcons.Liked,
                     )
                 }
             }
-        }
-        item(key = "history-heading") {
-            SectionTitle(
-                text = stringResource(R.string.feature_library_recently_played),
-                modifier = Modifier.padding(top = spacing.xl),
-            )
-        }
-        if (content.history.isEmpty) {
-            item(key = "history-empty") {
-                Text(
-                    text = emptyHistory,
-                    style = AuralisTheme.typography.body,
-                    color = AuralisTheme.colors.contentSecondary,
-                    modifier = Modifier.padding(horizontal = spacing.screenGutter, vertical = spacing.md),
-                )
+            visibleCollections.forEach { collection ->
+                val items = content.items(collection)
+                if (items.isNotEmpty()) {
+                    item(key = collection.name) {
+                        SectionCarousel(
+                            section = CatalogSection(titles.getValue(collection), items),
+                            actions = actions,
+                            modifier = Modifier.padding(top = spacing.xl),
+                            onSeeAll = { onOpenCollection(collection) },
+                        )
+                    }
+                }
             }
-        } else {
-            history(content.history, actions)
+            if (filter == LibraryFilter.All) {
+                item(key = "history-heading") {
+                    SectionTitle(
+                        text = stringResource(R.string.feature_library_recently_played),
+                        modifier = Modifier.padding(top = spacing.xl),
+                    )
+                }
+                if (content.history.isEmpty) {
+                    item(key = "history-empty") {
+                        Text(
+                            text = emptyHistory,
+                            style = AuralisTheme.typography.body,
+                            color = AuralisTheme.colors.contentSecondary,
+                            modifier = Modifier.padding(horizontal = spacing.screenGutter, vertical = spacing.md),
+                        )
+                    }
+                } else {
+                    history(content.history, actions)
+                }
+            }
         }
     }
 }
