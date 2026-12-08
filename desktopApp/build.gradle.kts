@@ -37,7 +37,7 @@ compose.desktop {
         nativeDistributions {
             packageName = "Orbiters"
             // The release workflow passes the tag's version; an MSI version is three numbers.
-            packageVersion = providers.gradleProperty("auralisDesktopVersion").getOrElse("4.0.1")
+            packageVersion = providers.gradleProperty("auralisDesktopVersion").getOrElse("4.0.2")
             // The whole Java runtime. The tool that guesses the needed modules misses java.net.http,
             // which the network client loads, and a missing module only fails once the app runs.
             includeAllModules = true

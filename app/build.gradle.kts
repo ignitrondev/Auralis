@@ -17,13 +17,19 @@ val releaseKeyPassword = providers.gradleProperty("auralisReleaseKeyPassword")
     .orElse(providers.environmentVariable("ANDROID_KEY_PASSWORD"))
     .orNull
 val releaseVersionCode = providers.gradleProperty("auralisVersionCode").orElse("1").get().toInt()
-val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("4.0.1").get()
+val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("4.0.2").get()
 
 android {
     namespace = "com.ignitrondev.auralis"
 
     androidResources {
         noCompress += listOf("tflite", "binarypb")
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     signingConfigs {
@@ -41,6 +47,10 @@ android {
         applicationId = "com.ignitrondev.auralis"
         versionCode = releaseVersionCode
         versionName = releaseVersionName
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
