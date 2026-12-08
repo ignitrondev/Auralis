@@ -203,7 +203,14 @@ fun AuralisApp(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     ) {
                         val dockVisibility = this
-                        GlassNavigationBar(trailingAction = {
+                        val destinations = TopLevelDestination.entries
+                        GlassNavigationBar(
+                            selectedIndex = destinations.indexOf(selectedTab).coerceAtLeast(0),
+                            itemCount = destinations.size,
+                            onSelectIndex = { idx ->
+                                destinations.getOrNull(idx)?.let { navController.navigateToTopLevel(it) }
+                            },
+                            trailingAction = {
                             val label = stringResource(SearchR.string.feature_search_title)
                             GlassIconButton(
                                 icon = AuralisIcons.Search,
@@ -220,7 +227,7 @@ fun AuralisApp(
                                 )
                             }
                         }) {
-                            TopLevelDestination.entries.forEach { destination ->
+                            destinations.forEach { destination ->
                                 GlassNavigationBarItem(
                                     selected = destination == selectedTab,
                                     onClick = { navController.navigateToTopLevel(destination) },
