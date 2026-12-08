@@ -362,7 +362,7 @@ private fun ActiveOrbitCameraView(
     }
 
     val renderer = remember { OrbitCardRenderer() }
-    val liveSegmenter = remember { LiveSelfieSegmenter() }
+    val liveSegmenter = remember(context) { LiveSelfieSegmenter(context.applicationContext) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val orbitersLogo = remember(context) {
         ResourcesCompat.getDrawable(context.resources, DesignR.drawable.orbiters_mark, null)
@@ -561,8 +561,10 @@ private fun ActiveOrbitCameraView(
                         ),
                     )
                     .build()
+                var emptySubjectFrames = 0
                 val analysis = ImageAnalysis.Builder()
                     .setResolutionSelector(analysisResolution)
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .also { useCase ->
@@ -576,7 +578,20 @@ private fun ActiveOrbitCameraView(
                                 mainExecutor.execute {
                                     if (active) {
                                         liveSubjectMask = result.mask
-                                        liveSubjectBounds = OrbitLayoutEngine.smoothBounds(liveSubjectBounds, result.subjectBounds)
+                                        val detected = result.subjectBounds
+                                        if (detected != null) {
+                                            emptySubjectFrames = 0
+                                            liveSubjectBounds = OrbitLayoutEngine.smoothBounds(
+                                                previous = liveSubjectBounds,
+                                                current = detected,
+                                                factor = 0.38f,
+                                            )
+                                        } else {
+                                            emptySubjectFrames++
+                                            if (emptySubjectFrames >= 6) {
+                                                liveSubjectBounds = null
+                                            }
+                                        }
                                     }
                                 }
                             }

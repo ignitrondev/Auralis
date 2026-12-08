@@ -14,6 +14,7 @@ import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.SegmentationMask
 import com.google.mlkit.vision.segmentation.Segmenter
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.nio.ByteOrder
 import java.util.concurrent.Executor
@@ -35,7 +36,9 @@ data class SegmentationResult(
     val memoryDeltaKb: Long = 0L,
 )
 
-class LiveSelfieSegmenter {
+class LiveSelfieSegmenter(
+    private val context: Context? = null,
+) {
 
     private val segmenter: Segmenter? = try {
         Segmentation.getClient(
@@ -57,24 +60,73 @@ class LiveSelfieSegmenter {
         callbackExecutor: Executor,
         onResult: (SegmentationResult) -> Unit,
     ) {
-        val client = segmenter
-        val mediaImage = imageProxy.image
-        if (client == null || closed.get() || mediaImage == null || !busy.compareAndSet(false, true)) {
+        if (closed.get() || !busy.compareAndSet(false, true)) {
             imageProxy.close()
             return
         }
 
-        try {
-            val rotationDegrees = imageProxy.imageInfo.rotationDegrees
-            val inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees)
+        val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+        val rawBitmap = try {
+            imageProxy.toBitmap()
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try {
+                imageProxy.close()
+            } catch (_: Throwable) {
+            }
+        }
 
+        if (rawBitmap == null || closed.get()) {
+            rawBitmap?.recycle()
+            busy.set(false)
+            return
+        }
+
+        val orientedBitmap = try {
+            orientLiveFrame(rawBitmap, rotationDegrees, mirrorHorizontally)
+        } catch (_: Throwable) {
+            rawBitmap.recycle()
+            busy.set(false)
+            return
+        }
+        if (orientedBitmap !== rawBitmap) {
+            rawBitmap.recycle()
+        }
+
+        val appContext = context
+        if (appContext != null) {
+            val modNetResult = try {
+                runBlocking { ModNetMattingEngine.matteLive(appContext, orientedBitmap) }
+            } catch (_: Throwable) {
+                null
+            }
+            if (modNetResult != null) {
+                orientedBitmap.recycle()
+                busy.set(false)
+                if (!closed.get()) {
+                    onResult(modNetResult)
+                }
+                return
+            }
+        }
+
+        val client = segmenter
+        if (client == null || closed.get()) {
+            orientedBitmap.recycle()
+            busy.set(false)
+            return
+        }
+
+        try {
+            val inputImage = InputImage.fromBitmap(orientedBitmap, 0)
             client.process(inputImage)
                 .addOnSuccessListener(callbackExecutor) { mask ->
                     if (!closed.get()) {
                         val result = buildSegmentationResult(
                             segmentationMask = mask,
                             rotationDegrees = 0,
-                            mirrorHorizontally = mirrorHorizontally,
+                            mirrorHorizontally = false,
                             smoothEdges = false,
                         )
                         if (result != null) {
@@ -83,19 +135,29 @@ class LiveSelfieSegmenter {
                     }
                 }
                 .addOnCompleteListener(callbackExecutor) {
+                    orientedBitmap.recycle()
                     busy.set(false)
-                    try {
-                        imageProxy.close()
-                    } catch (_: Throwable) {
-                    }
                 }
         } catch (_: Throwable) {
+            orientedBitmap.recycle()
             busy.set(false)
-            try {
-                imageProxy.close()
-            } catch (_: Throwable) {
-            }
         }
+    }
+
+    private fun orientLiveFrame(
+        source: Bitmap,
+        rotationDegrees: Int,
+        mirrorHorizontally: Boolean,
+    ): Bitmap {
+        if (rotationDegrees == 0 && !mirrorHorizontally) return source
+        val matrix = Matrix()
+        if (rotationDegrees != 0) {
+            matrix.postRotate(rotationDegrees.toFloat())
+        }
+        if (mirrorHorizontally) {
+            matrix.postScale(-1f, 1f)
+        }
+        return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
     }
 
     fun close() {

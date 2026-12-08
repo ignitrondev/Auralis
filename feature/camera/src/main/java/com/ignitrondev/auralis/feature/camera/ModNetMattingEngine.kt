@@ -66,118 +66,141 @@ object ModNetMattingEngine {
             }
         }
 
-        val result = mutex.withLock {
-            if (!ensureInitialized(context.applicationContext)) return@withLock null
-            val model = compiledModel ?: return@withLock null
-            val inBufs = inputBuffers ?: return@withLock null
-            val outBufs = outputBuffers ?: return@withLock null
-            val backend = activeBackend ?: return@withLock null
-
-            val runtime = Runtime.getRuntime()
-            val memBeforeKb = (runtime.totalMemory() - runtime.freeMemory()) / 1024L
-            val startMs = SystemClock.elapsedRealtime()
-
-            val letterbox = computeLetterbox(bitmap.width, bitmap.height, INPUT_SIZE)
-            val inputNchw = prepareInputTensor(bitmap, letterbox)
-
-            val rawAlpha = try {
-                inBufs[0].writeFloat(inputNchw)
-                model.run(inBufs, outBufs)
-                outBufs[0].readFloat()
-            } catch (_: Throwable) {
-                if (backend == MattingBackend.ModNetGpu && fallbackToCpu(context.applicationContext)) {
-                    try {
-                        val cpuModel = compiledModel ?: return@withLock null
-                        val cpuIn = inputBuffers ?: return@withLock null
-                        val cpuOut = outputBuffers ?: return@withLock null
-                        cpuIn[0].writeFloat(inputNchw)
-                        cpuModel.run(cpuIn, cpuOut)
-                        cpuOut[0].readFloat()
-                    } catch (_: Throwable) {
-                        return@withLock null
-                    }
-                } else {
-                    return@withLock null
-                }
-            }
-
-            if (rawAlpha.size < INPUT_SIZE * INPUT_SIZE) return@withLock null
-
-            val unpaddedAlpha = unletterboxAlpha(rawAlpha, letterbox, INPUT_SIZE)
-            val matteW = letterbox.contentWidth
-            val matteH = letterbox.contentHeight
-            val pixelCount = matteW * matteH
-            val maskPixels = IntArray(pixelCount)
-
-            var minX = matteW
-            var maxX = -1
-            var minY = matteH
-            var maxY = -1
-            var foregroundCount = 0
-
-            for (y in 0 until matteH) {
-                val row = y * matteW
-                for (x in 0 until matteW) {
-                    val a = refineSoftAlpha(unpaddedAlpha[row + x])
-                    unpaddedAlpha[row + x] = a
-                    val alphaInt = (a * 255f).roundToInt().coerceIn(0, 255)
-                    maskPixels[row + x] = Color.argb(alphaInt, 255, 255, 255)
-                    if (a >= 0.35f) {
-                        foregroundCount++
-                        if (x < minX) minX = x
-                        if (x > maxX) maxX = x
-                        if (y < minY) minY = y
-                        if (y > maxY) maxY = y
-                    }
-                }
-            }
-
-            val maskBitmap = Bitmap.createBitmap(matteW, matteH, Bitmap.Config.ARGB_8888)
-            maskBitmap.setPixels(maskPixels, 0, matteW, 0, 0, matteW, matteH)
-
-            val cutout = ForegroundDecontaminator.createDecontaminatedCutout(
-                photo = bitmap,
-                alphaMatte = unpaddedAlpha,
-                matteWidth = matteW,
-                matteHeight = matteH,
-            )
-
-            val minForegroundPixels = (pixelCount * 0.012f).toInt()
-            val bounds = if (foregroundCount >= minForegroundPixels && maxX > minX && maxY > minY) {
-                val normLeft = minX.toFloat() / matteW
-                val normRight = maxX.toFloat() / matteW
-                val normTop = minY.toFloat() / matteH
-                val normBottom = maxY.toFloat() / matteH
-                OrbitSubjectBounds(
-                    centerX = (normLeft + normRight) * 0.5f,
-                    centerY = (normTop + normBottom) * 0.5f,
-                    width = max(0.1f, min(1f, normRight - normLeft)),
-                    height = max(0.1f, min(1f, normBottom - normTop)),
-                )
-            } else {
-                null
-            }
-
-            val elapsedMs = SystemClock.elapsedRealtime() - startMs
-            val memAfterKb = (runtime.totalMemory() - runtime.freeMemory()) / 1024L
-
-            SegmentationResult(
-                mask = maskBitmap,
-                subjectBounds = bounds,
-                sourceWidth = matteW,
-                sourceHeight = matteH,
-                foregroundCoverage = foregroundCount.toFloat() / pixelCount.coerceAtLeast(1),
-                decontaminatedCutout = cutout,
-                backend = activeBackend ?: backend,
-                inferenceTimeMs = elapsedMs,
-                memoryDeltaKb = (memAfterKb - memBeforeKb).coerceAtLeast(0L),
-            )
-        }
+        val result = runInference(
+            context = context,
+            bitmap = bitmap,
+            computeCutout = true,
+        )
 
         if (result != null && cacheKey != null) {
             cache.put(cacheKey, result)
         }
         return result
+    }
+
+    suspend fun matteLive(
+        context: Context,
+        bitmap: Bitmap,
+    ): SegmentationResult? = runInference(
+        context = context,
+        bitmap = bitmap,
+        computeCutout = false,
+    )
+
+    private suspend fun runInference(
+        context: Context,
+        bitmap: Bitmap,
+        computeCutout: Boolean,
+    ): SegmentationResult? = mutex.withLock {
+        if (!ensureInitialized(context.applicationContext)) return@withLock null
+        val model = compiledModel ?: return@withLock null
+        val inBufs = inputBuffers ?: return@withLock null
+        val outBufs = outputBuffers ?: return@withLock null
+        val backend = activeBackend ?: return@withLock null
+
+        val runtime = Runtime.getRuntime()
+        val memBeforeKb = (runtime.totalMemory() - runtime.freeMemory()) / 1024L
+        val startMs = SystemClock.elapsedRealtime()
+
+        val letterbox = computeLetterbox(bitmap.width, bitmap.height, INPUT_SIZE)
+        val inputNchw = prepareInputTensor(bitmap, letterbox)
+
+        val rawAlpha = try {
+            inBufs[0].writeFloat(inputNchw)
+            model.run(inBufs, outBufs)
+            outBufs[0].readFloat()
+        } catch (_: Throwable) {
+            if (backend == MattingBackend.ModNetGpu && fallbackToCpu(context.applicationContext)) {
+                try {
+                    val cpuModel = compiledModel ?: return@withLock null
+                    val cpuIn = inputBuffers ?: return@withLock null
+                    val cpuOut = outputBuffers ?: return@withLock null
+                    cpuIn[0].writeFloat(inputNchw)
+                    cpuModel.run(cpuIn, cpuOut)
+                    cpuOut[0].readFloat()
+                } catch (_: Throwable) {
+                    return@withLock null
+                }
+            } else {
+                return@withLock null
+            }
+        }
+
+        if (rawAlpha.size < INPUT_SIZE * INPUT_SIZE) return@withLock null
+
+        val unpaddedAlpha = unletterboxAlpha(rawAlpha, letterbox, INPUT_SIZE)
+        val matteW = letterbox.contentWidth
+        val matteH = letterbox.contentHeight
+        val pixelCount = matteW * matteH
+        val maskPixels = IntArray(pixelCount)
+
+        var minX = matteW
+        var maxX = -1
+        var minY = matteH
+        var maxY = -1
+        var foregroundCount = 0
+
+        for (y in 0 until matteH) {
+            val row = y * matteW
+            for (x in 0 until matteW) {
+                val a = refineSoftAlpha(unpaddedAlpha[row + x])
+                unpaddedAlpha[row + x] = a
+                val alphaInt = (a * 255f).roundToInt().coerceIn(0, 255)
+                maskPixels[row + x] = Color.argb(alphaInt, 255, 255, 255)
+                if (a >= 0.35f) {
+                    foregroundCount++
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+
+        val maskBitmap = Bitmap.createBitmap(matteW, matteH, Bitmap.Config.ARGB_8888)
+        maskBitmap.setPixels(maskPixels, 0, matteW, 0, 0, matteW, matteH)
+
+        val cutout = if (computeCutout) {
+            ForegroundDecontaminator.createDecontaminatedCutout(
+                photo = bitmap,
+                alphaMatte = unpaddedAlpha,
+                matteWidth = matteW,
+                matteHeight = matteH,
+            )
+        } else {
+            null
+        }
+
+        val minForegroundPixels = (pixelCount * 0.012f).toInt()
+        val bounds = if (foregroundCount >= minForegroundPixels && maxX > minX && maxY > minY) {
+            val normLeft = minX.toFloat() / matteW
+            val normRight = maxX.toFloat() / matteW
+            val normTop = minY.toFloat() / matteH
+            val normBottom = maxY.toFloat() / matteH
+            OrbitSubjectBounds(
+                centerX = (normLeft + normRight) * 0.5f,
+                centerY = (normTop + normBottom) * 0.5f,
+                width = max(0.1f, min(1f, normRight - normLeft)),
+                height = max(0.1f, min(1f, normBottom - normTop)),
+            )
+        } else {
+            null
+        }
+
+        val elapsedMs = SystemClock.elapsedRealtime() - startMs
+        val memAfterKb = (runtime.totalMemory() - runtime.freeMemory()) / 1024L
+
+        SegmentationResult(
+            mask = maskBitmap,
+            subjectBounds = bounds,
+            sourceWidth = matteW,
+            sourceHeight = matteH,
+            foregroundCoverage = foregroundCount.toFloat() / pixelCount.coerceAtLeast(1),
+            decontaminatedCutout = cutout,
+            backend = activeBackend ?: backend,
+            inferenceTimeMs = elapsedMs,
+            memoryDeltaKb = (memAfterKb - memBeforeKb).coerceAtLeast(0L),
+        )
     }
 
     internal fun computeLetterbox(sourceWidth: Int, sourceHeight: Int, targetSize: Int): ModNetLetterbox {

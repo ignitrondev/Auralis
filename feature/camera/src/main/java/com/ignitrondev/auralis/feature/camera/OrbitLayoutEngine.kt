@@ -162,7 +162,7 @@ object OrbitLayoutEngine {
         val baseCardHeight = baseCardWidth * CARD_ASPECT_RATIO
 
         val edgePadX = baseCardWidth * 0.44f
-        val centerMarginX = (edgePadX + baseCardWidth * 0.45f).coerceAtMost(viewportWidth * 0.34f)
+        val centerMarginX = (edgePadX + baseCardWidth * 0.25f).coerceAtMost(viewportWidth * 0.24f)
         val baseCenterX = (bounds.centerX * viewportWidth)
             .coerceIn(centerMarginX, (viewportWidth - centerMarginX).coerceAtLeast(centerMarginX))
         val centerX = (baseCenterX + settings.offsetX * viewportWidth)
