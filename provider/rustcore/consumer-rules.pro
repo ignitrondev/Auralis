@@ -1,0 +1,4 @@
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class com.ignitrondev.auralis.provider.rustcore.** { *; }
+-dontwarn java.awt.**
