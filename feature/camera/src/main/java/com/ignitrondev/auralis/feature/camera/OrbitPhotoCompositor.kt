@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -41,10 +42,10 @@ object OrbitPhotoCompositor {
         artworks: Map<String, Bitmap>,
         phaseRadians: Float,
         subjectBounds: OrbitSubjectBounds?,
+        logoDrawable: Drawable? = null,
+        sourceLabel: String? = null,
     ): Bitmap {
         val output = photo.copy(Bitmap.Config.ARGB_8888, true)
-        if (cards.isEmpty()) return output
-
         val canvas = Canvas(output)
         val placements = OrbitLayoutEngine.computePlacements(
             count = cards.size,
@@ -59,6 +60,8 @@ object OrbitPhotoCompositor {
             artworks = artworks,
             placements = placements,
             subjectMask = subjectMask,
+            logoDrawable = logoDrawable,
+            sourceLabel = sourceLabel,
         )
         return output
     }

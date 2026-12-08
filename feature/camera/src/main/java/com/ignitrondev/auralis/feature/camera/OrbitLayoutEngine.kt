@@ -57,15 +57,15 @@ object OrbitLayoutEngine {
 
         val ringCenterX = (bounds.centerX * viewportWidth)
             .coerceIn(viewportWidth * 0.34f, viewportWidth * 0.66f)
-        val ringCenterY = ((bounds.centerY + bounds.height * 0.08f) * viewportHeight)
-            .coerceIn(viewportHeight * 0.48f, viewportHeight * 0.68f)
+        val ringCenterY = ((bounds.centerY + bounds.height * 0.05f) * viewportHeight)
+            .coerceIn(viewportHeight * 0.46f, viewportHeight * 0.66f)
 
-        val minRadiusX = viewportWidth * 0.30f
-        val maxRadiusX = viewportWidth * 0.43f
-        val radiusX = (bounds.width * viewportWidth * 0.72f).coerceIn(minRadiusX, maxRadiusX)
+        val minRadiusX = viewportWidth * 0.26f
+        val maxRadiusX = viewportWidth * 0.38f
+        val radiusX = (bounds.width * viewportWidth * 0.62f).coerceIn(minRadiusX, maxRadiusX)
 
-        val radiusY = (viewportHeight * 0.105f).coerceIn(viewportHeight * 0.08f, viewportHeight * 0.14f)
-        val shoulderLift = viewportHeight * 0.025f
+        val radiusY = (viewportHeight * 0.095f).coerceIn(viewportHeight * 0.075f, viewportHeight * 0.13f)
+        val shoulderLift = viewportHeight * 0.03f
         val step = (2.0 * PI / count).toFloat()
 
         return List(count) { index ->

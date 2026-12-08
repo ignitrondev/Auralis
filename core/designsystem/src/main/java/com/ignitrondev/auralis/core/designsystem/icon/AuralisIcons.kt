@@ -185,6 +185,15 @@ object AuralisIcons {
                 "M8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z",
         )
     }
+
+    val Album: ImageVector by lazy {
+        roundedIcon(
+            name = "Auralis.Album",
+            pathData = "M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2z" +
+                "M12,16.5c-2.49,0 -4.5,-2.01 -4.5,-4.5S9.51,7.5 12,7.5s4.5,2.01 4.5,4.5 -2.01,4.5 -4.5,4.5z" +
+                "M12,11c-0.55,0 -1,0.45 -1,1s0.45,1 1,1 1,-0.45 1,-1 -0.45,-1 -1,-1z",
+        )
+    }
 }
 
 private fun roundedIcon(name: String, pathData: String): ImageVector =

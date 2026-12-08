@@ -14,10 +14,12 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.text.TextPaint
 import android.text.TextUtils
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class OrbitCardRenderer {
 
@@ -69,36 +71,121 @@ class OrbitCardRenderer {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
     }
 
+    private val watermarkBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(170, 14, 14, 18)
+        style = Paint.Style.FILL
+    }
+
+    private val watermarkBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(90, 255, 255, 255)
+        style = Paint.Style.STROKE
+    }
+
+    private val watermarkTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+
+    private val watermarkSubtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(195, 218, 222, 232)
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    }
+
+    private val watermarkRect = RectF()
+
     fun drawOrbitScene(
         canvas: Canvas,
         cards: List<OrbitCardSpec>,
         artworks: Map<String, Bitmap>,
         placements: List<OrbitCardPlacement>,
         subjectMask: Bitmap?,
+        logoDrawable: Drawable? = null,
+        sourceLabel: String? = null,
     ) {
-        if (cards.isEmpty() || placements.isEmpty()) return
+        if (cards.isNotEmpty() && placements.isNotEmpty()) {
+            val baseCardWidth = (min(canvas.width, canvas.height) * 0.30f).coerceIn(140f, 440f)
+            val baseCardHeight = baseCardWidth * 1.24f
 
-        val baseCardWidth = (min(canvas.width, canvas.height) * 0.30f).coerceIn(140f, 440f)
-        val baseCardHeight = baseCardWidth * 1.24f
+            val behind = placements.filter { it.isBehindSubject }
+            val inFront = placements.filterNot { it.isBehindSubject }
 
-        val behind = placements.filter { it.isBehindSubject }
-        val inFront = placements.filterNot { it.isBehindSubject }
+            if (behind.isNotEmpty()) {
+                val layer = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
+                for (placement in behind) {
+                    val card = cards.getOrNull(placement.index) ?: continue
+                    drawCard(canvas, card, artworks[card.trackId], placement, baseCardWidth, baseCardHeight)
+                }
+                if (subjectMask != null && !subjectMask.isRecycled) {
+                    drawCenterCropMask(canvas, subjectMask)
+                }
+                canvas.restoreToCount(layer)
+            }
 
-        if (behind.isNotEmpty()) {
-            val layer = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
-            for (placement in behind) {
+            for (placement in inFront) {
                 val card = cards.getOrNull(placement.index) ?: continue
                 drawCard(canvas, card, artworks[card.trackId], placement, baseCardWidth, baseCardHeight)
             }
-            if (subjectMask != null && !subjectMask.isRecycled) {
-                drawCenterCropMask(canvas, subjectMask)
-            }
-            canvas.restoreToCount(layer)
         }
 
-        for (placement in inFront) {
-            val card = cards.getOrNull(placement.index) ?: continue
-            drawCard(canvas, card, artworks[card.trackId], placement, baseCardWidth, baseCardHeight)
+        if (logoDrawable != null) {
+            drawOrbitersWatermark(canvas, logoDrawable, sourceLabel)
+        }
+    }
+
+    private fun drawOrbitersWatermark(
+        canvas: Canvas,
+        logoDrawable: Drawable,
+        sourceLabel: String?,
+    ) {
+        val minDim = min(canvas.width, canvas.height).toFloat()
+        if (minDim <= 0f) return
+
+        val iconSize = (minDim * 0.068f).coerceIn(28f, 96f)
+        val padH = iconSize * 0.42f
+        val padV = iconSize * 0.26f
+        val gap = iconSize * 0.28f
+
+        watermarkTitlePaint.textSize = iconSize * 0.50f
+        watermarkSubtitlePaint.textSize = iconSize * 0.34f
+
+        val brandText = "Orbiters"
+        val maxTextW = minDim * 0.48f
+        val subText = sourceLabel?.takeIf { it.isNotBlank() }?.let {
+            TextUtils.ellipsize(it, watermarkSubtitlePaint, maxTextW, TextUtils.TruncateAt.END).toString()
+        }
+        val brandW = watermarkTitlePaint.measureText(brandText)
+        val subW = subText?.let { watermarkSubtitlePaint.measureText(it) } ?: 0f
+        val textBlockW = max(brandW, subW)
+
+        val pillW = padH + iconSize + gap + textBlockW + padH * 1.15f
+        val pillH = iconSize + padV * 2f
+        val margin = minDim * 0.045f
+
+        val left = margin
+        val bottom = canvas.height - margin
+        val top = bottom - pillH
+        val radius = pillH * 0.5f
+
+        watermarkRect.set(left, top, left + pillW, bottom)
+        canvas.drawRoundRect(watermarkRect, radius, radius, watermarkBgPaint)
+
+        watermarkBorderPaint.strokeWidth = max(1.5f, iconSize * 0.03f)
+        canvas.drawRoundRect(watermarkRect, radius, radius, watermarkBorderPaint)
+
+        val iconLeft = (left + padH).roundToInt()
+        val iconTop = (top + padV).roundToInt()
+        logoDrawable.setBounds(iconLeft, iconTop, iconLeft + iconSize.roundToInt(), iconTop + iconSize.roundToInt())
+        logoDrawable.draw(canvas)
+
+        val textX = left + padH + iconSize + gap
+        if (subText != null) {
+            val titleY = top + pillH * 0.46f + watermarkTitlePaint.textSize * 0.22f
+            val subY = titleY + watermarkSubtitlePaint.textSize * 1.18f
+            canvas.drawText(brandText, textX, titleY, watermarkTitlePaint)
+            canvas.drawText(subText, textX, subY, watermarkSubtitlePaint)
+        } else {
+            val titleY = top + pillH * 0.5f + watermarkTitlePaint.textSize * 0.34f
+            canvas.drawText(brandText, textX, titleY, watermarkTitlePaint)
         }
     }
 

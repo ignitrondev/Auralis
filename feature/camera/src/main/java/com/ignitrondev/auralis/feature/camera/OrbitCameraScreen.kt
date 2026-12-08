@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Size
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,7 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.ZoomState
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -34,6 +36,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,11 +45,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -65,16 +73,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
@@ -85,6 +99,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import com.ignitrondev.auralis.core.designsystem.component.Artwork
 import com.ignitrondev.auralis.core.designsystem.component.GlassButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassLayers
@@ -92,6 +107,8 @@ import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisTheme
+import com.ignitrondev.auralis.domain.model.MusicAlbum
+import com.ignitrondev.auralis.core.designsystem.R as DesignR
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -118,6 +135,10 @@ fun OrbitCameraDestination(
         onClose = onClose,
         onSignIn = onSignIn,
         onRetryLiked = viewModel::retry,
+        onSelectLiked = viewModel::selectLikedSongs,
+        onSelectAlbum = viewModel::selectAlbum,
+        onLoadSavedAlbums = viewModel::loadSavedAlbums,
+        onAlbumQueryChange = viewModel::onAlbumSearchQueryChange,
         onToggleLens = viewModel::toggleLens,
         onCaptureStarted = viewModel::markCapturing,
         onCaptureResult = viewModel::markCaptureResult,
@@ -132,6 +153,10 @@ fun OrbitCameraScreen(
     onClose: () -> Unit,
     onSignIn: () -> Unit,
     onRetryLiked: () -> Unit,
+    onSelectLiked: () -> Unit,
+    onSelectAlbum: (MusicAlbum) -> Unit,
+    onLoadSavedAlbums: () -> Unit,
+    onAlbumQueryChange: (String) -> Unit,
     onToggleLens: () -> Unit,
     onCaptureStarted: () -> Unit,
     onCaptureResult: (Boolean) -> Unit,
@@ -219,6 +244,10 @@ fun OrbitCameraScreen(
                 onClose = onClose,
                 onSignIn = onSignIn,
                 onRetryLiked = onRetryLiked,
+                onSelectLiked = onSelectLiked,
+                onSelectAlbum = onSelectAlbum,
+                onLoadSavedAlbums = onLoadSavedAlbums,
+                onAlbumQueryChange = onAlbumQueryChange,
                 onToggleLens = onToggleLens,
                 onCaptureStarted = onCaptureStarted,
                 onCaptureResult = onCaptureResult,
@@ -254,6 +283,10 @@ private fun ActiveOrbitCameraView(
     onClose: () -> Unit,
     onSignIn: () -> Unit,
     onRetryLiked: () -> Unit,
+    onSelectLiked: () -> Unit,
+    onSelectAlbum: (MusicAlbum) -> Unit,
+    onLoadSavedAlbums: () -> Unit,
+    onAlbumQueryChange: (String) -> Unit,
     onToggleLens: () -> Unit,
     onCaptureStarted: () -> Unit,
     onCaptureResult: (Boolean) -> Unit,
@@ -266,6 +299,10 @@ private fun ActiveOrbitCameraView(
     val renderer = remember { OrbitCardRenderer() }
     val liveSegmenter = remember { LiveSelfieSegmenter() }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val orbitersLogo = remember(context) {
+        ResourcesCompat.getDrawable(context.resources, DesignR.drawable.orbiters_mark, null)
+    }
+    var showSourcePicker by remember { mutableStateOf(false) }
 
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
@@ -390,16 +427,23 @@ private fun ActiveOrbitCameraView(
                     }
                 }
 
-                val preview = Preview.Builder().build().also {
-                    it.surfaceProvider = targetPreviewView.surfaceProvider
-                }
+                val previewResolution = ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .build()
+                val preview = Preview.Builder()
+                    .setResolutionSelector(previewResolution)
+                    .build()
+                    .also {
+                        it.surfaceProvider = targetPreviewView.surfaceProvider
+                    }
                 val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
                 val analysisResolution = ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                     .setResolutionStrategy(
                         ResolutionStrategy(
-                            Size(480, 640),
+                            Size(360, 480),
                             ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
                         ),
                     )
@@ -473,6 +517,8 @@ private fun ActiveOrbitCameraView(
                     artworks = frozenArtworks,
                     phaseRadians = frozenPhase,
                     subjectBounds = selected.bounds,
+                    logoDrawable = orbitersLogo?.constantState?.newDrawable()?.mutate() ?: orbitersLogo,
+                    sourceLabel = state.sourceLabel,
                 )
                 OrbitPhotoCompositor.saveToGallery(context, composited) != null
             }
@@ -518,6 +564,8 @@ private fun ActiveOrbitCameraView(
                                 artworks = frozenArtworks,
                                 phaseRadians = frozenPhase,
                                 subjectBounds = segmentation?.subjectBounds ?: frozenBounds,
+                                logoDrawable = orbitersLogo?.constantState?.newDrawable()?.mutate() ?: orbitersLogo,
+                                sourceLabel = state.sourceLabel,
                             )
                             OrbitPhotoCompositor.saveToGallery(context, composited) != null
                         }
@@ -584,9 +632,14 @@ private fun ActiveOrbitCameraView(
                 )
 
                 StatusPill(
+                    source = state.source,
                     likedSongs = state.likedSongs,
                     onSignIn = onSignIn,
                     onRetry = onRetryLiked,
+                    onOpenPicker = {
+                        onLoadSavedAlbums()
+                        showSourcePicker = true
+                    },
                     modifier = Modifier.weight(1f, fill = false).padding(horizontal = AuralisTheme.spacing.sm),
                 )
 
@@ -673,6 +726,19 @@ private fun ActiveOrbitCameraView(
                         capturing = isCapturing,
                         isSaveMode = isGalleryMode,
                         onClick = ::triggerCapture,
+                    )
+
+                    GlassIconButton(
+                        icon = AuralisIcons.Album,
+                        contentDescription = stringResource(R.string.feature_camera_choose_source),
+                        onClick = {
+                            onLoadSavedAlbums()
+                            showSourcePicker = true
+                        },
+                        enabled = !isCapturing && !loadingGalleryPhoto,
+                        size = 54.dp,
+                        style = GlassStyle.Floating,
+                        modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
             }
@@ -774,83 +840,358 @@ private fun ActiveOrbitCameraView(
             }
         }
     }
+
+    if (showSourcePicker) {
+        OrbitSourcePickerSheet(
+            selectedSource = state.source,
+            pickerState = state.albumPicker,
+            onQueryChange = onAlbumQueryChange,
+            onSelectLiked = {
+                onSelectLiked()
+                showSourcePicker = false
+            },
+            onSelectAlbum = { album ->
+                onSelectAlbum(album)
+                showSourcePicker = false
+            },
+            onDismiss = { showSourcePicker = false },
+        )
+    }
 }
 
 @Composable
 private fun StatusPill(
+    source: OrbitSource,
     likedSongs: OrbitLikedSongsState,
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
+    onOpenPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
 
     GlassSurface(modifier = modifier, shape = AuralisTheme.shapes.capsule, style = GlassStyle.Floating) {
-        when (likedSongs) {
-            OrbitLikedSongsState.Loading -> {
-                Text(
-                    text = stringResource(R.string.feature_camera_loading_liked),
-                    style = AuralisTheme.typography.labelSmall,
-                    color = colors.contentSecondary,
-                    modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
+        Row(
+            modifier = Modifier
+                .clickable(
+                    onClick = when (likedSongs) {
+                        OrbitLikedSongsState.SignedOut -> onSignIn
+                        OrbitLikedSongsState.Error -> onRetry
+                        else -> onOpenPicker
+                    },
                 )
-            }
-            OrbitLikedSongsState.SignedOut -> {
-                Row(
-                    modifier = Modifier
-                        .clickable(onClick = onSignIn)
-                        .padding(horizontal = spacing.md, vertical = spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                ) {
+                .padding(horizontal = spacing.md, vertical = spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs + spacing.xxs),
+        ) {
+            Image(
+                painter = painterResource(DesignR.drawable.orbiters_mark),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            when (likedSongs) {
+                OrbitLikedSongsState.Loading -> {
+                    Text(
+                        text = stringResource(R.string.feature_camera_loading_source),
+                        style = AuralisTheme.typography.labelSmall,
+                        color = colors.contentSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OrbitLikedSongsState.SignedOut -> {
                     Text(
                         text = stringResource(R.string.feature_camera_sign_in_prompt),
                         style = AuralisTheme.typography.labelSmall,
                         color = colors.contentPrimary,
-                    )
-                    Text(
-                        text = stringResource(R.string.feature_camera_sign_in_action),
-                        style = AuralisTheme.typography.label,
-                        color = colors.contentPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-            OrbitLikedSongsState.Empty -> {
-                Text(
-                    text = stringResource(R.string.feature_camera_empty_liked),
-                    style = AuralisTheme.typography.labelSmall,
-                    color = colors.contentSecondary,
-                    modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
-                )
-            }
-            OrbitLikedSongsState.Error -> {
-                Row(
-                    modifier = Modifier
-                        .clickable(onClick = onRetry)
-                        .padding(horizontal = spacing.md, vertical = spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                ) {
+                OrbitLikedSongsState.Empty -> {
                     Text(
-                        text = stringResource(R.string.feature_camera_error_liked),
+                        text = stringResource(R.string.feature_camera_empty_liked),
                         style = AuralisTheme.typography.labelSmall,
                         color = colors.contentSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                }
+                OrbitLikedSongsState.Error -> {
                     Text(
-                        text = stringResource(R.string.feature_camera_retry),
-                        style = AuralisTheme.typography.label,
+                        text = stringResource(R.string.feature_camera_error_source),
+                        style = AuralisTheme.typography.labelSmall,
+                        color = colors.contentSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                is OrbitLikedSongsState.Ready -> {
+                    val label = when (source) {
+                        OrbitSource.LikedSongs -> stringResource(R.string.feature_camera_orbiting_count, likedSongs.cards.size)
+                        is OrbitSource.Album -> source.title
+                    }
+                    Text(
+                        text = label,
+                        style = AuralisTheme.typography.labelSmall,
                         color = colors.contentPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            is OrbitLikedSongsState.Ready -> {
-                Text(
-                    text = stringResource(R.string.feature_camera_orbiting_count, likedSongs.cards.size),
-                    style = AuralisTheme.typography.labelSmall,
-                    color = colors.contentPrimary,
-                    modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
-                )
+        }
+    }
+}
+
+@Composable
+private fun OrbitSourcePickerSheet(
+    selectedSource: OrbitSource,
+    pickerState: OrbitAlbumPickerState,
+    onQueryChange: (String) -> Unit,
+    onSelectLiked: () -> Unit,
+    onSelectAlbum: (MusicAlbum) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val spacing = AuralisTheme.spacing
+    val colors = AuralisTheme.colors
+    val showingSearch = pickerState.query.isNotBlank()
+    val albums = if (showingSearch) pickerState.searchResults else pickerState.savedAlbums
+    val isLoading = if (showingSearch) pickerState.searching else pickerState.loadingSaved
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        BackHandler(onBack = onDismiss)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.6f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            GlassSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.md, vertical = spacing.md)
+                    .navigationBarsPadding()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                shape = AuralisTheme.shapes.extraLarge,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(spacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(AuralisTheme.shapes.capsule)
+                            .background(colors.borderSubtle),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.feature_camera_choose_source),
+                            style = AuralisTheme.typography.sectionTitle,
+                            color = colors.contentPrimary,
+                        )
+                        GlassIconButton(
+                            icon = AuralisIcons.Close,
+                            contentDescription = stringResource(R.string.feature_camera_close),
+                            onClick = onDismiss,
+                            size = 40.dp,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AuralisTheme.shapes.large)
+                            .background(colors.selection)
+                            .border(
+                                1.dp,
+                                if (selectedSource is OrbitSource.LikedSongs) colors.contentPrimary else colors.borderSubtle,
+                                AuralisTheme.shapes.large,
+                            )
+                            .clickable(onClick = onSelectLiked)
+                            .padding(spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                    ) {
+                        Icon(
+                            imageVector = AuralisIcons.Liked,
+                            contentDescription = null,
+                            tint = colors.contentPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.feature_camera_source_liked),
+                            style = AuralisTheme.typography.itemTitle,
+                            color = colors.contentPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selectedSource is OrbitSource.LikedSongs) {
+                            Icon(
+                                imageVector = AuralisIcons.Saved,
+                                contentDescription = null,
+                                tint = colors.contentPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AuralisTheme.shapes.capsule)
+                            .background(colors.selection)
+                            .border(1.dp, colors.borderSubtle, AuralisTheme.shapes.capsule)
+                            .padding(horizontal = spacing.md, vertical = spacing.sm + spacing.xxs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        Icon(
+                            imageVector = AuralisIcons.Search,
+                            contentDescription = null,
+                            tint = colors.contentSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (pickerState.query.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.feature_camera_search_albums),
+                                    style = AuralisTheme.typography.body,
+                                    color = colors.contentTertiary,
+                                )
+                            }
+                            BasicTextField(
+                                value = pickerState.query,
+                                onValueChange = onQueryChange,
+                                singleLine = true,
+                                textStyle = AuralisTheme.typography.body.copy(color = colors.contentPrimary),
+                                cursorBrush = SolidColor(colors.contentPrimary),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (pickerState.query.isNotEmpty()) {
+                            Icon(
+                                imageVector = AuralisIcons.Close,
+                                contentDescription = null,
+                                tint = colors.contentSecondary,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { onQueryChange("") },
+                            )
+                        }
+                    }
+
+                    if (!showingSearch && albums.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.feature_camera_saved_albums),
+                            style = AuralisTheme.typography.labelSmall,
+                            color = colors.contentSecondary,
+                        )
+                    }
+
+                    when {
+                        isLoading -> {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(120.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = colors.contentSecondary,
+                                    trackColor = colors.selection,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
+                        albums.isEmpty() -> {
+                            Text(
+                                text = stringResource(R.string.feature_camera_no_albums),
+                                style = AuralisTheme.typography.bodySmall,
+                                color = colors.contentTertiary,
+                                modifier = Modifier.padding(vertical = spacing.md),
+                            )
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                items(albums, key = { it.id }) { album ->
+                                    val isSelected = (selectedSource as? OrbitSource.Album)?.id == album.id
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(AuralisTheme.shapes.large)
+                                            .background(colors.selection)
+                                            .border(
+                                                1.dp,
+                                                if (isSelected) colors.contentPrimary else colors.borderSubtle,
+                                                AuralisTheme.shapes.large,
+                                            )
+                                            .clickable { onSelectAlbum(album) }
+                                            .padding(spacing.sm + spacing.xxs),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                                    ) {
+                                        Artwork(
+                                            uri = album.artworkUri,
+                                            contentDescription = null,
+                                            shape = AuralisTheme.shapes.small,
+                                            modifier = Modifier.size(44.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = album.title,
+                                                style = AuralisTheme.typography.itemTitle,
+                                                color = colors.contentPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (album.artistNames.isNotBlank()) {
+                                                Text(
+                                                    text = album.artistNames,
+                                                    style = AuralisTheme.typography.itemSubtitle,
+                                                    color = colors.contentSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = AuralisIcons.Saved,
+                                                contentDescription = null,
+                                                tint = colors.contentPrimary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

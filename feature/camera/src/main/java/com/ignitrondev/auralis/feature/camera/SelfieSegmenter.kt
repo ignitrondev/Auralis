@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 data class SegmentationResult(
     val mask: Bitmap,
@@ -29,7 +30,6 @@ class LiveSelfieSegmenter {
         Segmentation.getClient(
             SelfieSegmenterOptions.Builder()
                 .setDetectorMode(SelfieSegmenterOptions.STREAM_MODE)
-                .enableRawSizeMask()
                 .build(),
         )
     } catch (_: Throwable) {
@@ -98,21 +98,23 @@ class LiveSelfieSegmenter {
 
 object SingleImageSelfieSegmenter {
 
+    private const val MAX_SEGMENTATION_DIMENSION = 512
+
     suspend fun segment(bitmap: Bitmap): SegmentationResult? {
         val segmenter = try {
             Segmentation.getClient(
                 SelfieSegmenterOptions.Builder()
                     .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
-                    .enableRawSizeMask()
                     .build(),
             )
         } catch (_: Throwable) {
             return null
         }
         return try {
+            val scaled = scalePreservingAspectRatio(bitmap, MAX_SEGMENTATION_DIMENSION)
             val mask = suspendCancellableCoroutine<SegmentationMask?> { continuation ->
                 try {
-                    segmenter.process(InputImage.fromBitmap(bitmap, 0))
+                    segmenter.process(InputImage.fromBitmap(scaled, 0))
                         .addOnSuccessListener { result ->
                             if (continuation.isActive) continuation.resume(result)
                         }
@@ -132,6 +134,15 @@ object SingleImageSelfieSegmenter {
             } catch (_: Throwable) {
             }
         }
+    }
+
+    private fun scalePreservingAspectRatio(source: Bitmap, maxDim: Int): Bitmap {
+        val largest = max(source.width, source.height)
+        if (largest <= maxDim || largest <= 0) return source
+        val scale = maxDim.toFloat() / largest
+        val targetW = (source.width * scale).roundToInt().coerceAtLeast(1)
+        val targetH = (source.height * scale).roundToInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(source, targetW, targetH, true)
     }
 }
 
@@ -162,10 +173,10 @@ internal fun buildSegmentationResult(
                 val rowOffset = y * width
                 for (x in 0 until width) {
                     val confidence = buffer.float
-                    val feathered = ((confidence - 0.38f) / 0.24f).coerceIn(0f, 1f)
+                    val feathered = ((confidence - 0.35f) / 0.20f).coerceIn(0f, 1f)
                     val alpha = (feathered * 255f).toInt()
                     pixels[rowOffset + x] = Color.argb(alpha, 0, 0, 0)
-                    if (confidence >= 0.55f) {
+                    if (confidence >= 0.50f) {
                         foregroundCount++
                         if (x < minX) minX = x
                         if (x > maxX) maxX = x
