@@ -50,22 +50,22 @@ object OrbitLayoutEngine {
 
         val bounds = subjectBounds ?: OrbitSubjectBounds(
             centerX = 0.5f,
-            centerY = 0.58f,
-            width = 0.56f,
-            height = 0.56f,
+            centerY = 0.62f,
+            width = 0.54f,
+            height = 0.54f,
         )
 
         val ringCenterX = (bounds.centerX * viewportWidth)
-            .coerceIn(viewportWidth * 0.34f, viewportWidth * 0.66f)
-        val ringCenterY = ((bounds.centerY + bounds.height * 0.05f) * viewportHeight)
-            .coerceIn(viewportHeight * 0.46f, viewportHeight * 0.66f)
+            .coerceIn(viewportWidth * 0.36f, viewportWidth * 0.64f)
+        val ringCenterY = ((bounds.centerY + bounds.height * 0.14f) * viewportHeight)
+            .coerceIn(viewportHeight * 0.56f, viewportHeight * 0.72f)
 
-        val minRadiusX = viewportWidth * 0.26f
-        val maxRadiusX = viewportWidth * 0.38f
-        val radiusX = (bounds.width * viewportWidth * 0.62f).coerceIn(minRadiusX, maxRadiusX)
+        val minRadiusX = viewportWidth * 0.34f
+        val maxRadiusX = viewportWidth * 0.44f
+        val radiusX = (bounds.width * viewportWidth * 0.72f).coerceIn(minRadiusX, maxRadiusX)
 
-        val radiusY = (viewportHeight * 0.095f).coerceIn(viewportHeight * 0.075f, viewportHeight * 0.13f)
-        val shoulderLift = viewportHeight * 0.03f
+        val radiusY = (viewportHeight * 0.085f).coerceIn(viewportHeight * 0.065f, viewportHeight * 0.115f)
+        val shoulderLift = viewportHeight * 0.025f
         val step = (2.0 * PI / count).toFloat()
 
         return List(count) { index ->

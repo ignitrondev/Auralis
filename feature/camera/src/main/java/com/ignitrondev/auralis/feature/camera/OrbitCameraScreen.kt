@@ -119,6 +119,7 @@ import kotlin.math.abs
 private data class PickedGalleryPhoto(
     val bitmap: Bitmap,
     val mask: Bitmap?,
+    val foregroundCutout: Bitmap?,
     val bounds: OrbitSubjectBounds?,
 )
 
@@ -193,9 +194,11 @@ fun OrbitCameraScreen(
             val loaded = withContext(Dispatchers.Default) {
                 val bitmap = loadGalleryBitmap(context, uri) ?: return@withContext null
                 val segmentation = SingleImageSelfieSegmenter.segment(bitmap)
+                val cutout = OrbitPhotoCompositor.createForegroundCutout(bitmap, segmentation?.mask)
                 PickedGalleryPhoto(
                     bitmap = bitmap,
                     mask = segmentation?.mask,
+                    foregroundCutout = cutout,
                     bounds = segmentation?.subjectBounds,
                 )
             }
@@ -517,6 +520,7 @@ private fun ActiveOrbitCameraView(
                     artworks = frozenArtworks,
                     phaseRadians = frozenPhase,
                     subjectBounds = selected.bounds,
+                    foregroundCutout = selected.foregroundCutout,
                     logoDrawable = orbitersLogo?.constantState?.newDrawable()?.mutate() ?: orbitersLogo,
                     sourceLabel = state.sourceLabel,
                 )
@@ -766,6 +770,7 @@ private fun ActiveOrbitCameraView(
                         artworks = artworks,
                         placements = placements,
                         subjectMask = activeMask,
+                        foregroundCutout = pickedPhoto.foregroundCutout,
                     )
                 }
             } else if (cameraUnavailable) {
@@ -808,6 +813,7 @@ private fun ActiveOrbitCameraView(
                         artworks = artworks,
                         placements = placements,
                         subjectMask = activeMask,
+                        foregroundCutout = null,
                     )
                 }
             }

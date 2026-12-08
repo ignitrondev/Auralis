@@ -1,0 +1,4 @@
+-keep class com.google.mlkit.vision.segmentation.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_segmentation_bundled.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_mediapipe.** { *; }
+-keep class com.google.mlkit.vision.mediapipe.** { *; }

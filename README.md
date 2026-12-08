@@ -7,9 +7,9 @@
 <p align="center"><strong>YouTube Music, with a native Android feel.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/ignitrondev/Auralis/releases/download/v3.2.2/Orbiters-v3.2.2.apk"><strong>Download APK</strong></a>
+  <a href="https://github.com/ignitrondev/Auralis/releases/download/v3.2.3/Orbiters-v3.2.3.apk"><strong>Download APK</strong></a>
   ·
-  <a href="https://github.com/ignitrondev/Auralis/releases/tag/v3.2.2">Release details</a>
+  <a href="https://github.com/ignitrondev/Auralis/releases/tag/v3.2.3">Release details</a>
   ·
   <a href="https://github.com/ignitrondev/Auralis/issues/new/choose">Send feedback</a>
 </p>
@@ -23,7 +23,7 @@
 Orbiters is an independent YouTube Music client for Android. Explore music, search for songs and
 artists, and listen through a native player wrapped in a calm, monochrome **Liquid Glass** interface.
 
-> **Release · v3.2.2.** Broadcasts Android AudioEffect control sessions for Poweramp Equalizer and external DSP apps, adds a live audio output device indicator in Now Playing, and adds a flame icon to Library listening streaks.
+> **Release · v3.2.3.** Fixes ML Kit Selfie Segmentation in release builds (adding missing R8 keep rules and foreground cutout compositing) and refines Orbit Camera card sizing and ring placement so faces stay clear while back cards pass cleanly behind shoulders.
 
 ## The app
 
@@ -39,7 +39,7 @@ Settings screens, with a compact player that stays close while you browse.
 
 ## Download and install
 
-Get the [Orbiters v3.2.2 APK](https://github.com/ignitrondev/Auralis/releases/download/v3.2.2/Orbiters-v3.2.2.apk)
+Get the [Orbiters v3.2.3 APK](https://github.com/ignitrondev/Auralis/releases/download/v3.2.3/Orbiters-v3.2.3.apk)
 for Android 8.0 or newer. When prompted, allow your browser or file manager to install apps from this
 source.
 

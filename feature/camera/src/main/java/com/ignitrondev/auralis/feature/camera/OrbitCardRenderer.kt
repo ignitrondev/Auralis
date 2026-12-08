@@ -93,32 +93,43 @@ class OrbitCardRenderer {
 
     private val watermarkRect = RectF()
 
+    private val cutoutPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
     fun drawOrbitScene(
         canvas: Canvas,
         cards: List<OrbitCardSpec>,
         artworks: Map<String, Bitmap>,
         placements: List<OrbitCardPlacement>,
         subjectMask: Bitmap?,
+        foregroundCutout: Bitmap? = null,
         logoDrawable: Drawable? = null,
         sourceLabel: String? = null,
     ) {
         if (cards.isNotEmpty() && placements.isNotEmpty()) {
-            val baseCardWidth = (min(canvas.width, canvas.height) * 0.30f).coerceIn(140f, 440f)
+            val baseCardWidth = (min(canvas.width, canvas.height) * 0.215f).coerceIn(112f, 340f)
             val baseCardHeight = baseCardWidth * 1.24f
 
             val behind = placements.filter { it.isBehindSubject }
             val inFront = placements.filterNot { it.isBehindSubject }
 
             if (behind.isNotEmpty()) {
-                val layer = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
-                for (placement in behind) {
-                    val card = cards.getOrNull(placement.index) ?: continue
-                    drawCard(canvas, card, artworks[card.trackId], placement, baseCardWidth, baseCardHeight)
+                if (foregroundCutout != null && !foregroundCutout.isRecycled) {
+                    for (placement in behind) {
+                        val card = cards.getOrNull(placement.index) ?: continue
+                        drawCard(canvas, card, artworks[card.trackId], placement, baseCardWidth, baseCardHeight)
+                    }
+                    drawCenterCropBitmap(canvas, foregroundCutout, cutoutPaint)
+                } else {
+                    val layer = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
+                    for (placement in behind) {
+                        val card = cards.getOrNull(placement.index) ?: continue
+                        drawCard(canvas, card, artworks[card.trackId], placement, baseCardWidth, baseCardHeight)
+                    }
+                    if (subjectMask != null && !subjectMask.isRecycled) {
+                        drawCenterCropBitmap(canvas, subjectMask, maskPaint)
+                    }
+                    canvas.restoreToCount(layer)
                 }
-                if (subjectMask != null && !subjectMask.isRecycled) {
-                    drawCenterCropMask(canvas, subjectMask)
-                }
-                canvas.restoreToCount(layer)
             }
 
             for (placement in inFront) {
@@ -189,21 +200,21 @@ class OrbitCardRenderer {
         }
     }
 
-    private fun drawCenterCropMask(canvas: Canvas, mask: Bitmap) {
+    private fun drawCenterCropBitmap(canvas: Canvas, bitmap: Bitmap, paint: Paint) {
         val viewW = canvas.width.toFloat()
         val viewH = canvas.height.toFloat()
-        val maskW = mask.width.toFloat()
-        val maskH = mask.height.toFloat()
-        if (maskW <= 0f || maskH <= 0f) return
+        val bmpW = bitmap.width.toFloat()
+        val bmpH = bitmap.height.toFloat()
+        if (bmpW <= 0f || bmpH <= 0f) return
 
-        val scale = max(viewW / maskW, viewH / maskH)
-        val dx = (viewW - maskW * scale) * 0.5f
-        val dy = (viewH - maskH * scale) * 0.5f
+        val scale = max(viewW / bmpW, viewH / bmpH)
+        val dx = (viewW - bmpW * scale) * 0.5f
+        val dy = (viewH - bmpH * scale) * 0.5f
 
         maskMatrix.reset()
         maskMatrix.setScale(scale, scale)
         maskMatrix.postTranslate(dx, dy)
-        canvas.drawBitmap(mask, maskMatrix, maskPaint)
+        canvas.drawBitmap(bitmap, maskMatrix, paint)
     }
 
     private fun drawCard(

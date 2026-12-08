@@ -244,7 +244,7 @@ class OrbitCameraViewModel @Inject constructor(
     }
 
     private companion object {
-        const val MAX_ORBIT_CARDS = 6
+        const val MAX_ORBIT_CARDS = 5
         const val STOP_TIMEOUT_MS = 5_000L
         const val SEARCH_DEBOUNCE_MS = 320L
     }

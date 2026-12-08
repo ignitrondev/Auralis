@@ -5,6 +5,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
@@ -35,6 +39,24 @@ object OrbitPhotoCompositor {
         return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
     }
 
+    fun createForegroundCutout(photo: Bitmap, subjectMask: Bitmap?): Bitmap? {
+        if (subjectMask == null || subjectMask.isRecycled) return null
+        val cutout = Bitmap.createBitmap(photo.width, photo.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(cutout)
+        val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(photo, 0f, 0f, photoPaint)
+        val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        }
+        canvas.drawBitmap(
+            subjectMask,
+            null,
+            RectF(0f, 0f, photo.width.toFloat(), photo.height.toFloat()),
+            maskPaint,
+        )
+        return cutout
+    }
+
     fun composite(
         photo: Bitmap,
         subjectMask: Bitmap?,
@@ -42,6 +64,7 @@ object OrbitPhotoCompositor {
         artworks: Map<String, Bitmap>,
         phaseRadians: Float,
         subjectBounds: OrbitSubjectBounds?,
+        foregroundCutout: Bitmap? = null,
         logoDrawable: Drawable? = null,
         sourceLabel: String? = null,
     ): Bitmap {
@@ -54,12 +77,14 @@ object OrbitPhotoCompositor {
             viewportHeight = output.height.toFloat(),
             subjectBounds = subjectBounds,
         )
+        val cutout = foregroundCutout ?: createForegroundCutout(photo, subjectMask)
         OrbitCardRenderer().drawOrbitScene(
             canvas = canvas,
             cards = cards,
             artworks = artworks,
             placements = placements,
             subjectMask = subjectMask,
+            foregroundCutout = cutout,
             logoDrawable = logoDrawable,
             sourceLabel = sourceLabel,
         )

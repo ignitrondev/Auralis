@@ -17,10 +17,14 @@ val releaseKeyPassword = providers.gradleProperty("auralisReleaseKeyPassword")
     .orElse(providers.environmentVariable("ANDROID_KEY_PASSWORD"))
     .orNull
 val releaseVersionCode = providers.gradleProperty("auralisVersionCode").orElse("1").get().toInt()
-val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("3.2.2").get()
+val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("3.2.3").get()
 
 android {
     namespace = "com.ignitrondev.auralis"
+
+    androidResources {
+        noCompress += listOf("tflite", "binarypb")
+    }
 
     signingConfigs {
         create("release") {
