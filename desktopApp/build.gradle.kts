@@ -29,7 +29,6 @@ dependencies {
     implementation(projects.provider.youtube)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
-    implementation(compose.materialIconsExtended)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.ktor3)
@@ -44,7 +43,7 @@ compose.desktop {
         mainClass = "com.ignitrondev.auralis.desktop.MainKt"
         nativeDistributions {
             packageName = "Orbiters"
-            packageVersion = providers.gradleProperty("auralisDesktopVersion").getOrElse("4.0.6")
+            packageVersion = providers.gradleProperty("auralisDesktopVersion").getOrElse("4.0.7")
             modules(
                 "java.desktop",
                 "java.logging",

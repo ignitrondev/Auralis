@@ -29,23 +29,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,7 +78,18 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.rememberWindowState
 import coil3.compose.AsyncImage
+import com.ignitrondev.auralis.domain.model.AlbumDetail
+import com.ignitrondev.auralis.domain.model.ArtistDetail
+import com.ignitrondev.auralis.domain.model.CatalogItem
+import com.ignitrondev.auralis.domain.model.CatalogSection
+import com.ignitrondev.auralis.domain.model.HomeFeed
+import com.ignitrondev.auralis.domain.model.Mood
+import com.ignitrondev.auralis.domain.model.MusicAlbum
+import com.ignitrondev.auralis.domain.model.MusicArtist
+import com.ignitrondev.auralis.domain.model.MusicPlaylist
 import com.ignitrondev.auralis.domain.model.MusicTrack
+import com.ignitrondev.auralis.domain.model.PlaylistDetail
+import com.ignitrondev.auralis.domain.model.SearchResults
 import com.ignitrondev.auralis.provider.api.StreamException
 import com.ignitrondev.auralis.provider.youtube.YouTubeMusicProvider
 import kotlinx.coroutines.CancellationException
@@ -97,6 +100,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URI
 import javax.imageio.ImageIO
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -115,18 +119,36 @@ private val CapsuleShape = RoundedCornerShape(999.dp)
 
 private enum class DesktopTab { Home, Search }
 
+private sealed interface DesktopScreen {
+    data object Home : DesktopScreen
+    data object Search : DesktopScreen
+    data class Album(val detail: AlbumDetail) : DesktopScreen
+    data class Playlist(val detail: PlaylistDetail) : DesktopScreen
+    data class Artist(val detail: ArtistDetail) : DesktopScreen
+}
+
 @Composable
 internal fun AuralisDesktopWindow(onCloseRequest: () -> Unit) {
     MaterialTheme {
         val scope = rememberCoroutineScope()
         val provider = remember { YouTubeMusicProvider() }
         val playerState = remember { DesktopPlayerState() }
-        val tracks = remember { androidx.compose.runtime.mutableStateListOf<MusicTrack>() }
-        var activeTab by remember { mutableStateOf(DesktopTab.Home) }
+
+        val backStack = remember { mutableStateListOf<DesktopScreen>(DesktopScreen.Home) }
+        val currentScreen = backStack.lastOrNull() ?: DesktopScreen.Home
+        val activeTab = when (currentScreen) {
+            is DesktopScreen.Search -> DesktopTab.Search
+            else -> DesktopTab.Home
+        }
+
+        var homeFeed by remember { mutableStateOf<HomeFeed?>(null) }
+        var homeMoods by remember { mutableStateOf<List<Mood>>(emptyList()) }
+        var selectedMood by remember { mutableStateOf<Mood?>(null) }
+        var searchResults by remember { mutableStateOf<SearchResults?>(null) }
         var searchText by remember { mutableStateOf("") }
         val searchFocusRequester = remember { FocusRequester() }
         var loading by remember { mutableStateOf(false) }
-        var pageTitle by remember { mutableStateOf("Good evening") }
+
         var rawAccent by remember { mutableStateOf(DefaultAccent) }
         var rawSecondary by remember { mutableStateOf(DefaultSecondaryGlow) }
 
@@ -161,24 +183,36 @@ internal fun AuralisDesktopWindow(onCloseRequest: () -> Unit) {
             )
         }
 
-        fun showTracks(newTracks: List<MusicTrack>, title: String) {
-            tracks.clear()
-            tracks.addAll(newTracks.distinctBy { it.id })
-            pageTitle = title
+        fun navigateRoot(screen: DesktopScreen) {
+            backStack.clear()
+            backStack.add(screen)
         }
 
-        fun loadHome() {
-            activeTab = DesktopTab.Home
+        fun pushScreen(screen: DesktopScreen) {
+            backStack.add(screen)
+        }
+
+        fun popBack() {
+            if (backStack.size > 1) {
+                backStack.removeAt(backStack.lastIndex)
+            }
+        }
+
+        fun loadHome(mood: Mood? = null) {
+            navigateRoot(DesktopScreen.Home)
+            selectedMood = mood
             loading = true
             playerState.error = null
             scope.launch {
                 runCatching {
-                    withContext(Dispatchers.IO) { provider.home() }
+                    withContext(Dispatchers.IO) { provider.home(mood?.id) }
                 }.onSuccess { feed ->
-                    val homeTracks = feed.sections.flatMap { section -> section.items.filterIsInstance<MusicTrack>() }
-                    showTracks(homeTracks, "Good evening")
+                    homeFeed = feed
+                    if (mood == null && feed.moods.isNotEmpty()) {
+                        homeMoods = feed.moods
+                    }
                 }.onFailure { error ->
-                    playerState.error = error.message ?: "Could not load music right now."
+                    playerState.error = error.message ?: "Could not load home feed right now."
                 }
                 loading = false
             }
@@ -187,14 +221,14 @@ internal fun AuralisDesktopWindow(onCloseRequest: () -> Unit) {
         fun search() {
             val query = searchText.trim()
             if (query.isEmpty()) return
-            activeTab = DesktopTab.Search
+            navigateRoot(DesktopScreen.Search)
             loading = true
             playerState.error = null
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) { provider.search(query) }
                 }.onSuccess { results ->
-                    showTracks(results.tracks, "Results for “$query”")
+                    searchResults = results
                 }.onFailure { error ->
                     playerState.error = error.message ?: "Search failed. Please try again."
                 }
@@ -202,10 +236,65 @@ internal fun AuralisDesktopWindow(onCloseRequest: () -> Unit) {
             }
         }
 
-        fun play(track: MusicTrack) {
-            playerState.queue = tracks.toList()
-            playerState.currentIndex = playerState.queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        fun openAlbum(album: MusicAlbum) {
+            loading = true
+            playerState.error = null
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) { provider.album(album.id) }
+                }.onSuccess { detail ->
+                    pushScreen(DesktopScreen.Album(detail))
+                }.onFailure { error ->
+                    playerState.error = error.message ?: "Could not load album."
+                }
+                loading = false
+            }
+        }
+
+        fun openPlaylist(playlist: MusicPlaylist) {
+            loading = true
+            playerState.error = null
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) { provider.playlist(playlist.id) }
+                }.onSuccess { detail ->
+                    pushScreen(DesktopScreen.Playlist(detail))
+                }.onFailure { error ->
+                    playerState.error = error.message ?: "Could not load playlist."
+                }
+                loading = false
+            }
+        }
+
+        fun openArtist(artist: MusicArtist) {
+            loading = true
+            playerState.error = null
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) { provider.artist(artist.id) }
+                }.onSuccess { detail ->
+                    pushScreen(DesktopScreen.Artist(detail))
+                }.onFailure { error ->
+                    playerState.error = error.message ?: "Could not load artist."
+                }
+                loading = false
+            }
+        }
+
+        fun playTrack(track: MusicTrack, queue: List<MusicTrack>) {
+            val normalizedQueue = queue.ifEmpty { listOf(track) }.distinctBy { it.id }
+            playerState.queue = normalizedQueue
+            playerState.currentIndex = normalizedQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
             startPlayback(track, playerState, provider, audioPlayer, scope)
+        }
+
+        fun openCatalogItem(item: CatalogItem, trackQueue: List<MusicTrack> = emptyList()) {
+            when (item) {
+                is MusicTrack -> playTrack(item, trackQueue)
+                is MusicAlbum -> openAlbum(item)
+                is MusicPlaylist -> openPlaylist(item)
+                is MusicArtist -> openArtist(item)
+            }
         }
 
         fun playAdjacent(offset: Int) {
@@ -240,10 +329,10 @@ internal fun AuralisDesktopWindow(onCloseRequest: () -> Unit) {
             onCloseRequest = onCloseRequest,
             title = "Orbiters",
             icon = orbitersIcon,
-            state = rememberWindowState(width = 1140.dp, height = 740.dp),
+            state = rememberWindowState(width = 1180.dp, height = 760.dp),
         ) {
             DisposableEffect(Unit) {
-                loadHome()
+                loadHome(null)
                 onDispose {
                     audioPlayer.close()
                     provider.close()
@@ -264,9 +353,9 @@ internal fun AuralisDesktopWindow(onCloseRequest: () -> Unit) {
                         activeTab = activeTab,
                         accent = adaptiveAccent,
                         currentTrack = playerState.currentTrack,
-                        onHome = ::loadHome,
+                        onHome = { loadHome(null) },
                         onSearchFocus = {
-                            activeTab = DesktopTab.Search
+                            navigateRoot(DesktopScreen.Search)
                             searchFocusRequester.requestFocus()
                         },
                     )
@@ -288,51 +377,73 @@ internal fun AuralisDesktopWindow(onCloseRequest: () -> Unit) {
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             accent = adaptiveAccent,
                         ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = pageTitle,
-                                            color = TextPrimary,
-                                            fontSize = 28.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = "YouTube Music, heard through glass.",
-                                            color = TextSecondary,
-                                            fontSize = 13.sp,
-                                        )
-                                    }
-                                    if (loading && tracks.isNotEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                when (currentScreen) {
+                                    is DesktopScreen.Home -> HomeContent(
+                                        feed = homeFeed,
+                                        moods = homeMoods,
+                                        selectedMood = selectedMood,
+                                        loading = loading,
+                                        currentTrack = playerState.currentTrack,
+                                        isPlaying = playerState.isPlaying,
+                                        accent = adaptiveAccent,
+                                        onSelectMood = { mood ->
+                                            val next = if (selectedMood?.id == mood.id) null else mood
+                                            loadHome(next)
+                                        },
+                                        onRetry = { loadHome(selectedMood) },
+                                        onOpenItem = ::openCatalogItem,
+                                    )
+
+                                    is DesktopScreen.Search -> SearchContent(
+                                        results = searchResults,
+                                        loading = loading,
+                                        currentTrack = playerState.currentTrack,
+                                        isPlaying = playerState.isPlaying,
+                                        accent = adaptiveAccent,
+                                        onOpenItem = ::openCatalogItem,
+                                    )
+
+                                    is DesktopScreen.Album -> AlbumDetailContent(
+                                        detail = currentScreen.detail,
+                                        currentTrack = playerState.currentTrack,
+                                        isPlaying = playerState.isPlaying,
+                                        accent = adaptiveAccent,
+                                        onBack = ::popBack,
+                                        onPlayTrack = { track -> playTrack(track, currentScreen.detail.tracks) },
+                                    )
+
+                                    is DesktopScreen.Playlist -> PlaylistDetailContent(
+                                        detail = currentScreen.detail,
+                                        currentTrack = playerState.currentTrack,
+                                        isPlaying = playerState.isPlaying,
+                                        accent = adaptiveAccent,
+                                        onBack = ::popBack,
+                                        onPlayTrack = { track -> playTrack(track, currentScreen.detail.tracks) },
+                                    )
+
+                                    is DesktopScreen.Artist -> ArtistDetailContent(
+                                        detail = currentScreen.detail,
+                                        currentTrack = playerState.currentTrack,
+                                        isPlaying = playerState.isPlaying,
+                                        accent = adaptiveAccent,
+                                        onBack = ::popBack,
+                                        onOpenItem = ::openCatalogItem,
+                                    )
+                                }
+
+                                if (loading && (currentScreen !is DesktopScreen.Home || homeFeed != null)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(18.dp),
+                                    ) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(20.dp),
                                             strokeWidth = 2.dp,
                                             color = adaptiveAccent,
                                         )
                                     }
-                                }
-                                Spacer(Modifier.height(18.dp))
-                                if (loading && tracks.isEmpty()) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(color = adaptiveAccent)
-                                    }
-                                } else if (tracks.isEmpty()) {
-                                    EmptyState(isLoading = loading, accent = adaptiveAccent, onRetry = ::loadHome)
-                                } else {
-                                    TrackList(
-                                        tracks = tracks,
-                                        currentTrack = playerState.currentTrack,
-                                        isPlaying = playerState.isPlaying,
-                                        accent = adaptiveAccent,
-                                        onPlay = ::play,
-                                    )
                                 }
                             }
                         }
@@ -406,6 +517,659 @@ private fun startPlayback(
             }
         }
     }
+}
+
+@Composable
+private fun HomeContent(
+    feed: HomeFeed?,
+    moods: List<Mood>,
+    selectedMood: Mood?,
+    loading: Boolean,
+    currentTrack: MusicTrack?,
+    isPlaying: Boolean,
+    accent: Color,
+    onSelectMood: (Mood) -> Unit,
+    onRetry: () -> Unit,
+    onOpenItem: (CatalogItem, List<MusicTrack>) -> Unit,
+) {
+    if (feed == null && loading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = accent)
+        }
+        return
+    }
+    if (feed == null || feed.sections.isEmpty()) {
+        EmptyState(isLoading = loading, accent = accent, onRetry = onRetry)
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        item(key = "home_header") {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column {
+                    Text(
+                        text = selectedMood?.label ?: "Discover",
+                        color = TextPrimary,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "YouTube Music, heard through glass.",
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                    )
+                }
+                if (moods.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(moods, key = { it.id }) { mood ->
+                            val isSelected = selectedMood?.id == mood.id
+                            Box(
+                                modifier = Modifier
+                                    .clip(CapsuleShape)
+                                    .background(
+                                        if (isSelected) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isSelected) accent.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.14f),
+                                        shape = CapsuleShape,
+                                    )
+                                    .clickable { onSelectMood(mood) }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = mood.label,
+                                    color = if (isSelected) TextPrimary else TextSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        itemsIndexed(feed.sections, key = { idx, section -> "${section.title.orEmpty()}_$idx" }) { _, section ->
+            CatalogSectionBlock(
+                section = section,
+                currentTrack = currentTrack,
+                isPlaying = isPlaying,
+                accent = accent,
+                onOpenItem = onOpenItem,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchContent(
+    results: SearchResults?,
+    loading: Boolean,
+    currentTrack: MusicTrack?,
+    isPlaying: Boolean,
+    accent: Color,
+    onOpenItem: (CatalogItem, List<MusicTrack>) -> Unit,
+) {
+    if (results == null && loading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = accent)
+        }
+        return
+    }
+    if (results == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "Type a song, artist, album, or playlist above and press Enter.",
+                color = TextSecondary,
+                fontSize = 14.sp,
+            )
+        }
+        return
+    }
+    if (results.isEmpty) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "No results found for “${results.query}”.",
+                color = TextSecondary,
+                fontSize = 14.sp,
+            )
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        item(key = "search_header") {
+            Text(
+                text = "Results for “${results.query}”",
+                color = TextPrimary,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+
+        results.topResult?.let { top ->
+            item(key = "top_result") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeading("Top result")
+                    TopResultCard(
+                        item = top,
+                        accent = accent,
+                        onClick = { onOpenItem(top, results.tracks) },
+                    )
+                }
+            }
+        }
+
+        if (results.tracks.isNotEmpty()) {
+            item(key = "search_tracks_heading") {
+                SectionHeading("Songs")
+            }
+            itemsIndexed(results.tracks, key = { idx, track -> "search_track_${track.id}_$idx" }) { index, track ->
+                TrackRow(
+                    index = index + 1,
+                    track = track,
+                    selected = currentTrack?.id == track.id,
+                    isPlaying = isPlaying,
+                    accent = accent,
+                    onClick = { onOpenItem(track, results.tracks) },
+                )
+            }
+        }
+
+        if (results.albums.isNotEmpty()) {
+            item(key = "search_albums") {
+                CatalogCardShelf(
+                    title = "Albums",
+                    items = results.albums,
+                    accent = accent,
+                    onOpenItem = { item -> onOpenItem(item, emptyList()) },
+                )
+            }
+        }
+
+        if (results.playlists.isNotEmpty()) {
+            item(key = "search_playlists") {
+                CatalogCardShelf(
+                    title = "Playlists",
+                    items = results.playlists,
+                    accent = accent,
+                    onOpenItem = { item -> onOpenItem(item, emptyList()) },
+                )
+            }
+        }
+
+        if (results.artists.isNotEmpty()) {
+            item(key = "search_artists") {
+                CatalogCardShelf(
+                    title = "Artists",
+                    items = results.artists,
+                    accent = accent,
+                    onOpenItem = { item -> onOpenItem(item, emptyList()) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumDetailContent(
+    detail: AlbumDetail,
+    currentTrack: MusicTrack?,
+    isPlaying: Boolean,
+    accent: Color,
+    onBack: () -> Unit,
+    onPlayTrack: (MusicTrack) -> Unit,
+) {
+    val subtitle = listOfNotNull(
+        detail.album.artistNames.takeIf { it.isNotBlank() },
+        detail.album.year,
+        detail.trackCountText,
+    ).joinToString(" • ")
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "album_header") {
+            DetailHeroHeader(
+                title = detail.album.title,
+                subtitle = subtitle,
+                description = detail.description,
+                artworkUri = detail.album.artworkUri,
+                isCircleArtwork = false,
+                canPlayAll = detail.tracks.isNotEmpty(),
+                accent = accent,
+                onBack = onBack,
+                onPlayAll = { detail.tracks.firstOrNull()?.let(onPlayTrack) },
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        itemsIndexed(detail.tracks, key = { idx, track -> "album_${track.id}_$idx" }) { index, track ->
+            TrackRow(
+                index = index + 1,
+                track = track,
+                selected = currentTrack?.id == track.id,
+                isPlaying = isPlaying,
+                accent = accent,
+                onClick = { onPlayTrack(track) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistDetailContent(
+    detail: PlaylistDetail,
+    currentTrack: MusicTrack?,
+    isPlaying: Boolean,
+    accent: Color,
+    onBack: () -> Unit,
+    onPlayTrack: (MusicTrack) -> Unit,
+) {
+    val subtitle = listOfNotNull(
+        detail.playlist.author?.takeIf { it.isNotBlank() },
+        detail.trackCountText ?: detail.playlist.subtitle,
+    ).joinToString(" • ")
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "playlist_header") {
+            DetailHeroHeader(
+                title = detail.playlist.title,
+                subtitle = subtitle,
+                description = detail.description,
+                artworkUri = detail.playlist.artworkUri,
+                isCircleArtwork = false,
+                canPlayAll = detail.tracks.isNotEmpty(),
+                accent = accent,
+                onBack = onBack,
+                onPlayAll = { detail.tracks.firstOrNull()?.let(onPlayTrack) },
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        itemsIndexed(detail.tracks, key = { idx, track -> "playlist_${track.id}_$idx" }) { index, track ->
+            TrackRow(
+                index = index + 1,
+                track = track,
+                selected = currentTrack?.id == track.id,
+                isPlaying = isPlaying,
+                accent = accent,
+                onClick = { onPlayTrack(track) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtistDetailContent(
+    detail: ArtistDetail,
+    currentTrack: MusicTrack?,
+    isPlaying: Boolean,
+    accent: Color,
+    onBack: () -> Unit,
+    onOpenItem: (CatalogItem, List<MusicTrack>) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "artist_header") {
+            DetailHeroHeader(
+                title = detail.artist.name,
+                subtitle = detail.artist.subtitle.orEmpty(),
+                description = detail.description,
+                artworkUri = detail.artist.artworkUri,
+                isCircleArtwork = true,
+                canPlayAll = detail.topTracks.isNotEmpty(),
+                accent = accent,
+                onBack = onBack,
+                onPlayAll = {
+                    detail.topTracks.firstOrNull()?.let { first ->
+                        onOpenItem(first, detail.topTracks)
+                    }
+                },
+            )
+        }
+
+        if (detail.topTracks.isNotEmpty()) {
+            item(key = "artist_top_tracks_heading") {
+                SectionHeading("Top songs")
+            }
+            itemsIndexed(detail.topTracks, key = { idx, track -> "artist_top_${track.id}_$idx" }) { index, track ->
+                TrackRow(
+                    index = index + 1,
+                    track = track,
+                    selected = currentTrack?.id == track.id,
+                    isPlaying = isPlaying,
+                    accent = accent,
+                    onClick = { onOpenItem(track, detail.topTracks) },
+                )
+            }
+        }
+
+        itemsIndexed(detail.sections, key = { idx, section -> "artist_sec_${section.title.orEmpty()}_$idx" }) { _, section ->
+            CatalogSectionBlock(
+                section = section,
+                currentTrack = currentTrack,
+                isPlaying = isPlaying,
+                accent = accent,
+                onOpenItem = onOpenItem,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailHeroHeader(
+    title: String,
+    subtitle: String,
+    description: String?,
+    artworkUri: String?,
+    isCircleArtwork: Boolean,
+    canPlayAll: Boolean,
+    accent: Color,
+    onBack: () -> Unit,
+    onPlayAll: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(
+            modifier = Modifier
+                .clip(CapsuleShape)
+                .background(Color.White.copy(alpha = 0.08f))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CapsuleShape)
+                .clickable(onClick = onBack)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = DesktopIcons.ArrowBack,
+                contentDescription = "Back",
+                tint = TextPrimary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text("Back", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            TrackArtwork(
+                url = artworkUri,
+                description = title,
+                size = 132.dp,
+                shape = if (isCircleArtwork) CircleShape else RoundedCornerShape(20.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    color = TextPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        text = description,
+                        color = TextSecondary.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (canPlayAll) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(CapsuleShape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(accent.copy(alpha = 0.92f), accent.copy(alpha = 0.72f)),
+                                ),
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.50f), CapsuleShape)
+                            .clickable(onClick = onPlayAll)
+                            .padding(horizontal = 18.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = DesktopIcons.Play,
+                            contentDescription = "Play",
+                            tint = ObsidianBase,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text("Play", color = ObsidianBase, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogSectionBlock(
+    section: CatalogSection,
+    currentTrack: MusicTrack?,
+    isPlaying: Boolean,
+    accent: Color,
+    onOpenItem: (CatalogItem, List<MusicTrack>) -> Unit,
+) {
+    if (section.items.isEmpty()) return
+    val tracksOnly = section.items.filterIsInstance<MusicTrack>()
+    val isTrackSection = tracksOnly.size == section.items.size
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        section.title?.takeIf { it.isNotBlank() }?.let { title ->
+            SectionHeading(title)
+        }
+        if (isTrackSection) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                tracksOnly.take(8).forEachIndexed { index, track ->
+                    TrackRow(
+                        index = index + 1,
+                        track = track,
+                        selected = currentTrack?.id == track.id,
+                        isPlaying = isPlaying,
+                        accent = accent,
+                        onClick = { onOpenItem(track, tracksOnly) },
+                    )
+                }
+            }
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                itemsIndexed(section.items, key = { idx, item -> "${item.id}_$idx" }) { _, item ->
+                    CatalogItemCard(
+                        item = item,
+                        accent = accent,
+                        onClick = { onOpenItem(item, tracksOnly) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogCardShelf(
+    title: String,
+    items: List<CatalogItem>,
+    accent: Color,
+    onOpenItem: (CatalogItem) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionHeading(title)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            itemsIndexed(items, key = { idx, item -> "${item.id}_$idx" }) { _, item ->
+                CatalogItemCard(
+                    item = item,
+                    accent = accent,
+                    onClick = { onOpenItem(item) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopResultCard(
+    item: CatalogItem,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val title = catalogItemTitle(item)
+    val subtitle = catalogItemSubtitle(item)
+    val artwork = catalogItemArtwork(item)
+    val badge = when (item) {
+        is MusicTrack -> "SONG"
+        is MusicAlbum -> "ALBUM"
+        is MusicPlaylist -> "PLAYLIST"
+        is MusicArtist -> "ARTIST"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(accent.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f)),
+                ),
+            )
+            .border(1.dp, accent.copy(alpha = 0.36f), shape)
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        TrackArtwork(
+            url = artwork,
+            description = title,
+            size = 76.dp,
+            shape = if (item is MusicArtist) CircleShape else RoundedCornerShape(16.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = badge,
+                color = accent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.sp,
+            )
+            Text(
+                text = title,
+                color = TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogItemCard(
+    item: CatalogItem,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val isArtist = item is MusicArtist
+    val title = catalogItemTitle(item)
+    val subtitle = catalogItemSubtitle(item)
+    val artwork = catalogItemArtwork(item)
+
+    Column(
+        modifier = Modifier
+            .width(164.dp)
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TrackArtwork(
+            url = artwork,
+            description = title,
+            size = 140.dp,
+            shape = if (isArtist) CircleShape else RoundedCornerShape(14.dp),
+        )
+        Text(
+            text = title,
+            color = TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle.ifBlank {
+                when (item) {
+                    is MusicAlbum -> "Album"
+                    is MusicPlaylist -> "Playlist"
+                    is MusicArtist -> "Artist"
+                    is MusicTrack -> "Song"
+                }
+            },
+            color = if (item is MusicTrack) accent.copy(alpha = 0.85f) else TextSecondary,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeading(title: String) {
+    Text(
+        text = title,
+        color = TextPrimary,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
 }
 
 @Composable
@@ -560,14 +1324,14 @@ private fun LiquidSidebar(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SidebarNavItem(
-                            icon = Icons.Rounded.Home,
+                            icon = DesktopIcons.Home,
                             label = "Home",
                             selected = activeTab == DesktopTab.Home,
                             accent = accent,
                             onClick = onHome,
                         )
                         SidebarNavItem(
-                            icon = Icons.Rounded.Search,
+                            icon = DesktopIcons.Search,
                             label = "Search",
                             selected = activeTab == DesktopTab.Search,
                             accent = accent,
@@ -679,7 +1443,7 @@ private fun LiquidSearchBar(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Search,
+                imageVector = DesktopIcons.Search,
                 contentDescription = "Search",
                 tint = TextSecondary,
                 modifier = Modifier.size(20.dp),
@@ -687,7 +1451,7 @@ private fun LiquidSearchBar(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) {
                     Text(
-                        text = "Search songs, artists, or albums…",
+                        text = "Search songs, artists, albums, or playlists…",
                         color = TextSecondary,
                         fontSize = 14.sp,
                     )
@@ -713,7 +1477,7 @@ private fun LiquidSearchBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = DesktopIcons.Close,
                         contentDescription = "Clear",
                         tint = TextSecondary,
                         modifier = Modifier.size(16.dp),
@@ -735,95 +1499,91 @@ private fun LiquidSearchBar(
 }
 
 @Composable
-private fun TrackList(
-    tracks: List<MusicTrack>,
-    currentTrack: MusicTrack?,
+private fun TrackRow(
+    index: Int,
+    track: MusicTrack,
+    selected: Boolean,
     isPlaying: Boolean,
     accent: Color,
-    onPlay: (MusicTrack) -> Unit,
+    onClick: () -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(bottom = 8.dp),
+    val rowShape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(
+                if (selected) {
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.22f),
+                            Color.White.copy(alpha = 0.07f),
+                        ),
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.04f),
+                            Color.White.copy(alpha = 0.02f),
+                        ),
+                    )
+                },
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) accent.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.07f),
+                shape = rowShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
-            val selected = currentTrack?.id == track.id
-            val rowShape = RoundedCornerShape(16.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(rowShape)
-                    .background(
-                        if (selected) {
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    accent.copy(alpha = 0.22f),
-                                    Color.White.copy(alpha = 0.07f),
-                                ),
-                            )
-                        } else {
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.04f),
-                                    Color.White.copy(alpha = 0.02f),
-                                ),
-                            )
-                        },
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (selected) accent.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.07f),
-                        shape = rowShape,
-                    )
-                    .clickable { onPlay(track) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Box(modifier = Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-                    if (selected && isPlaying) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = "Playing",
-                            tint = accent,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        Text(
-                            text = "${index + 1}",
-                            color = if (selected) accent else TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-                TrackArtwork(track.artworkUri, track.title, 44.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        color = if (selected) accent else TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = track.artistNames.ifBlank { "Unknown artist" },
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                track.durationMs?.takeIf { it > 0L }?.let { ms ->
-                    Text(
-                        text = formatDuration(ms),
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                    )
-                }
+        Box(modifier = Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+            if (selected && isPlaying) {
+                Icon(
+                    imageVector = DesktopIcons.GraphicEq,
+                    contentDescription = "Playing",
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            } else {
+                Text(
+                    text = "$index",
+                    color = if (selected) accent else TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             }
+        }
+        TrackArtwork(track.artworkUri, track.title, 44.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                color = if (selected) accent else TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val secondary = listOfNotNull(
+                track.artistNames.takeIf { it.isNotBlank() },
+                track.album?.title?.takeIf { it.isNotBlank() },
+            ).joinToString(" • ").ifBlank { "Unknown artist" }
+            Text(
+                text = secondary,
+                color = TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        track.durationMs?.takeIf { it > 0L }?.let { ms ->
+            Text(
+                text = formatDuration(ms),
+                color = TextSecondary,
+                fontSize = 12.sp,
+            )
         }
     }
 }
@@ -891,7 +1651,7 @@ private fun LiquidNowPlayingDock(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     GlassIconCircle(
-                        icon = Icons.Rounded.SkipPrevious,
+                        icon = DesktopIcons.SkipPrevious,
                         contentDescription = "Previous",
                         onClick = onPrevious,
                     )
@@ -919,7 +1679,7 @@ private fun LiquidNowPlayingDock(
                             )
                         } else {
                             Icon(
-                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                imageVector = if (state.isPlaying) DesktopIcons.Pause else DesktopIcons.Play,
                                 contentDescription = if (state.isPlaying) "Pause" else "Play",
                                 tint = ObsidianBase,
                                 modifier = Modifier.size(22.dp),
@@ -927,7 +1687,7 @@ private fun LiquidNowPlayingDock(
                         }
                     }
                     GlassIconCircle(
-                        icon = Icons.Rounded.SkipNext,
+                        icon = DesktopIcons.SkipNext,
                         contentDescription = "Next",
                         onClick = onNext,
                     )
@@ -967,11 +1727,7 @@ private fun LiquidNowPlayingDock(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = if (state.volume <= 0.01f) {
-                        Icons.AutoMirrored.Rounded.VolumeOff
-                    } else {
-                        Icons.AutoMirrored.Rounded.VolumeUp
-                    },
+                    imageVector = if (state.volume <= 0.01f) DesktopIcons.VolumeOff else DesktopIcons.VolumeUp,
                     contentDescription = "Volume",
                     tint = TextSecondary,
                     modifier = Modifier
@@ -1079,8 +1835,8 @@ private fun TrackArtwork(
     url: String?,
     description: String,
     size: Dp,
+    shape: Shape = RoundedCornerShape(12.dp),
 ) {
-    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
             .size(size)
@@ -1158,7 +1914,7 @@ private fun ErrorBanner(
             modifier = Modifier.weight(1f),
         )
         Icon(
-            imageVector = Icons.Rounded.Close,
+            imageVector = DesktopIcons.Close,
             contentDescription = "Dismiss",
             tint = Color(0xFFFFD8DF),
             modifier = Modifier
@@ -1167,6 +1923,27 @@ private fun ErrorBanner(
                 .clickable(onClick = onDismiss),
         )
     }
+}
+
+private fun catalogItemTitle(item: CatalogItem): String = when (item) {
+    is MusicTrack -> item.title
+    is MusicAlbum -> item.title
+    is MusicPlaylist -> item.title
+    is MusicArtist -> item.name
+}
+
+private fun catalogItemSubtitle(item: CatalogItem): String = when (item) {
+    is MusicTrack -> item.artistNames
+    is MusicAlbum -> listOfNotNull(item.artistNames.takeIf { it.isNotBlank() }, item.year).joinToString(" • ")
+    is MusicPlaylist -> listOfNotNull(item.author?.takeIf { it.isNotBlank() }, item.subtitle?.takeIf { it.isNotBlank() }).joinToString(" • ")
+    is MusicArtist -> item.subtitle.orEmpty()
+}
+
+private fun catalogItemArtwork(item: CatalogItem): String? = when (item) {
+    is MusicTrack -> item.artworkUri
+    is MusicAlbum -> item.artworkUri
+    is MusicPlaylist -> item.artworkUri
+    is MusicArtist -> item.artworkUri
 }
 
 private fun formatDuration(durationMs: Long): String {
@@ -1206,7 +1983,7 @@ private fun extractArtworkPalette(artworkUrl: String): Pair<Color, Color>? = try
             val minC = min(r, min(g, b))
             val luma = (r * 0.299f + g * 0.587f + b * 0.114f) / 255f
             val sat = if (maxC == 0) 0f else (maxC - minC).toFloat() / maxC.toFloat()
-            val score = sat * (1f - kotlin.math.abs(luma - 0.55f))
+            val score = sat * (1f - abs(luma - 0.55f))
             if (luma in 0.18f..0.88f && score > bestSat) {
                 bestSat = score
                 bestR = r
