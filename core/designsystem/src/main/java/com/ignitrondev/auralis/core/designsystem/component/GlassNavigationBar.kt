@@ -77,15 +77,17 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private val BarHeight = 64.dp
+private val BarHeight = 66.dp
 private val BarMaxWidth = 480.dp
-private val BarInnerPadding = 5.dp
+private val BarInnerPadding = 7.dp
 private val ItemIconSize = 22.dp
 private val BadgeSize = 8.dp
 private val BadgeOffset = 2.dp
-private const val LEADING_STIFFNESS = 460f
-private const val TRAILING_STIFFNESS = 205f
-private const val SPRING_DAMPING = 0.78f
+private const val LEADING_STIFFNESS = 500f
+private const val TRAILING_STIFFNESS = 185f
+private const val SPRING_DAMPING = 0.66f
+private const val BUBBLE_DAMPING = 0.56f
+private const val BUBBLE_STIFFNESS = 340f
 
 val LocalBottomChromePadding = compositionLocalOf { 0.dp }
 
@@ -108,6 +110,7 @@ fun GlassNavigationBar(
     val safeIndex = selectedIndex.coerceIn(0, clampedCount - 1)
     val startEdge = remember { Animatable(safeIndex.toFloat()) }
     val endEdge = remember { Animatable((safeIndex + 1).toFloat()) }
+    val bubbleInflate = remember { Animatable(0f) }
     var previousIndex by remember { mutableIntStateOf(safeIndex) }
     var dragging by remember { mutableStateOf(false) }
 
@@ -118,10 +121,17 @@ fun GlassNavigationBar(
         if (reducedMotion) {
             startEdge.snapTo(targetStart)
             endEdge.snapTo(targetEnd)
+            bubbleInflate.snapTo(0f)
         } else {
             val movingRight = safeIndex >= previousIndex
             val leadSpec = spring<Float>(dampingRatio = SPRING_DAMPING, stiffness = LEADING_STIFFNESS)
             val trailSpec = spring<Float>(dampingRatio = SPRING_DAMPING, stiffness = TRAILING_STIFFNESS)
+            if (safeIndex != previousIndex) {
+                launch {
+                    bubbleInflate.animateTo(0.85f, spring(dampingRatio = 0.72f, stiffness = 620f))
+                    bubbleInflate.animateTo(0f, spring(dampingRatio = BUBBLE_DAMPING, stiffness = BUBBLE_STIFFNESS))
+                }
+            }
             if (movingRight) {
                 launch { endEdge.animateTo(targetEnd, leadSpec) }
                 launch { startEdge.animateTo(targetStart, trailSpec) }
@@ -157,22 +167,32 @@ fun GlassNavigationBar(
                         .padding(BarInnerPadding)
                         .then(
                             if (itemCount > 1 && onSelectIndex != null) {
-                                Modifier.pointerInput(itemCount, onSelectIndex) {
+                                Modifier.pointerInput(itemCount, onSelectIndex, reducedMotion) {
                                     detectHorizontalDragGestures(
                                         onDragStart = { offset ->
                                             dragging = true
                                             val slotW = (size.width.toFloat() / itemCount).coerceAtLeast(1f)
                                             val pos = ((offset.x / slotW) - 0.5f).coerceIn(0f, (itemCount - 1).toFloat())
                                             scope.launch {
-                                                startEdge.snapTo(pos)
-                                                endEdge.snapTo(pos + 1f)
+                                                launch {
+                                                    if (reducedMotion) {
+                                                        bubbleInflate.snapTo(0f)
+                                                    } else {
+                                                        bubbleInflate.animateTo(
+                                                            1f,
+                                                            spring(dampingRatio = BUBBLE_DAMPING, stiffness = 460f),
+                                                        )
+                                                    }
+                                                }
+                                                launch { startEdge.animateTo(pos, spring(dampingRatio = 0.75f, stiffness = 680f)) }
+                                                launch { endEdge.animateTo(pos + 1f, spring(dampingRatio = 0.75f, stiffness = 680f)) }
                                             }
                                         },
                                         onHorizontalDrag = { change, dragAmount ->
                                             change.consume()
                                             val slotW = (size.width.toFloat() / itemCount).coerceAtLeast(1f)
                                             val pos = ((change.position.x / slotW) - 0.5f).coerceIn(0f, (itemCount - 1).toFloat())
-                                            val stretch = (dragAmount / slotW * 1.4f).coerceIn(-0.42f, 0.42f)
+                                            val stretch = (dragAmount / slotW * 1.9f).coerceIn(-0.55f, 0.55f)
                                             val s = (pos + min(0f, stretch)).coerceIn(0f, (itemCount - 1).toFloat())
                                             val e = (pos + 1f + max(0f, stretch)).coerceIn(1f, itemCount.toFloat())
                                             scope.launch {
@@ -187,17 +207,19 @@ fun GlassNavigationBar(
                                             previousIndex = target
                                             onSelectIndex(target)
                                             scope.launch {
-                                                val spec = spring<Float>(dampingRatio = SPRING_DAMPING, stiffness = LEADING_STIFFNESS)
-                                                launch { startEdge.animateTo(target.toFloat(), spec) }
-                                                launch { endEdge.animateTo((target + 1).toFloat(), spec) }
+                                                val settleSpec = spring<Float>(dampingRatio = BUBBLE_DAMPING, stiffness = BUBBLE_STIFFNESS)
+                                                launch { bubbleInflate.animateTo(0f, settleSpec) }
+                                                launch { startEdge.animateTo(target.toFloat(), settleSpec) }
+                                                launch { endEdge.animateTo((target + 1).toFloat(), settleSpec) }
                                             }
                                         },
                                         onDragCancel = {
                                             dragging = false
                                             scope.launch {
-                                                val spec = spring<Float>(dampingRatio = SPRING_DAMPING, stiffness = LEADING_STIFFNESS)
-                                                launch { startEdge.animateTo(safeIndex.toFloat(), spec) }
-                                                launch { endEdge.animateTo((safeIndex + 1).toFloat(), spec) }
+                                                val settleSpec = spring<Float>(dampingRatio = BUBBLE_DAMPING, stiffness = BUBBLE_STIFFNESS)
+                                                launch { bubbleInflate.animateTo(0f, settleSpec) }
+                                                launch { startEdge.animateTo(safeIndex.toFloat(), settleSpec) }
+                                                launch { endEdge.animateTo((safeIndex + 1).toFloat(), settleSpec) }
                                             }
                                         },
                                     )
@@ -215,15 +237,23 @@ fun GlassNavigationBar(
                         val rawRight = max(startEdge.value, endEdge.value)
                         val pillLeftPx = (rawLeft * slotWidthPx).coerceIn(0f, totalWidthPx)
                         val pillWidthPx = ((rawRight - rawLeft) * slotWidthPx).coerceIn(slotWidthPx * 0.85f, totalWidthPx)
-                        val stretchAmount = (abs(rawRight - rawLeft) - 1f).coerceIn(0f, 1.5f)
+                        val stretchAmount = (abs(rawRight - rawLeft) - 1f).coerceIn(0f, 1.6f)
+                        val inflate = bubbleInflate.value.coerceIn(0f, 1.35f)
+                        val bubbleScaleX = 1f + inflate * 0.06f + stretchAmount * 0.06f
+                        val bubbleScaleY = (1f + inflate * 0.17f - stretchAmount * 0.05f).coerceIn(0.92f, 1.20f)
                         val pillWidthDp = with(density) { pillWidthPx.toDp() }
 
                         SlidingLiquidGlassPill(
                             stretchAmount = stretchAmount,
+                            inflateAmount = inflate,
                             modifier = Modifier
                                 .offset { IntOffset(pillLeftPx.roundToInt(), 0) }
                                 .width(pillWidthDp)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    scaleX = bubbleScaleX
+                                    scaleY = bubbleScaleY
+                                },
                         )
                     }
 
@@ -242,6 +272,7 @@ fun GlassNavigationBar(
 @Composable
 private fun SlidingLiquidGlassPill(
     stretchAmount: Float,
+    inflateAmount: Float,
     modifier: Modifier = Modifier,
 ) {
     val colors = AuralisTheme.colors
@@ -249,16 +280,46 @@ private fun SlidingLiquidGlassPill(
     val appearance = AuralisTheme.appearance
     val backdrop = LocalGlassBackdrop.current
     val shape = AuralisTheme.shapes.capsule
-    val rimBoost = (1f + stretchAmount * 0.55f).coerceIn(1f, 1.55f)
-    val fringeAlpha = (0.34f + stretchAmount * 0.34f).coerceIn(0.30f, 0.78f)
+    val energy = max(stretchAmount, inflateAmount).coerceIn(0f, 1.5f)
+    val rimBoost = (1f + energy * 0.62f).coerceIn(1f, 1.75f)
+    val fringeAlpha = (0.34f + energy * 0.40f).coerceIn(0.30f, 0.86f)
     val cyanFringe = Color(0xFF7BE8FF).copy(alpha = fringeAlpha)
     val magentaFringe = Color(0xFFFF7AE5).copy(alpha = fringeAlpha)
 
-    val chromaticRim = Modifier.drawWithContent {
+    val bubbleOpticalFinish = Modifier.drawWithContent {
         drawContent()
         val cr = CornerRadius(size.height * 0.5f, size.height * 0.5f)
-        val stroke = (1.1.dp.toPx() * rimBoost).coerceAtMost(2.2.dp.toPx())
-        val shift = (0.85.dp.toPx() * rimBoost).coerceAtMost(1.8.dp.toPx())
+        val stroke = (1.15.dp.toPx() * rimBoost).coerceAtMost(2.4.dp.toPx())
+        val shift = (0.9.dp.toPx() * rimBoost).coerceAtMost(2.0.dp.toPx())
+
+        drawRoundRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = (0.28f + energy * 0.18f).coerceAtMost(0.52f)),
+                    adaptive.glassHighlight.copy(alpha = 0.08f),
+                    Color.Transparent,
+                ),
+                center = Offset(size.width * 0.5f, size.height * 0.12f),
+                radius = max(size.width, size.height) * 0.62f,
+            ),
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = cr,
+        )
+
+        drawRoundRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    adaptive.vibrant.copy(alpha = (0.16f + energy * 0.14f).coerceAtMost(0.36f)),
+                    Color.Transparent,
+                ),
+                center = Offset(size.width * 0.5f, size.height * 0.95f),
+                radius = max(size.width, size.height) * 0.55f,
+            ),
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = cr,
+        )
 
         drawRoundRect(
             brush = Brush.linearGradient(
@@ -266,8 +327,8 @@ private fun SlidingLiquidGlassPill(
                 start = Offset.Zero,
                 end = Offset(size.width, size.height),
             ),
-            topLeft = Offset(-shift * 0.4f, -shift * 0.3f),
-            size = Size(size.width + shift * 0.4f, size.height + shift * 0.3f),
+            topLeft = Offset(-shift * 0.45f, -shift * 0.35f),
+            size = Size(size.width + shift * 0.45f, size.height + shift * 0.35f),
             cornerRadius = cr,
             style = Stroke(width = stroke),
         )
@@ -278,22 +339,22 @@ private fun SlidingLiquidGlassPill(
                 end = Offset(size.width, size.height),
             ),
             topLeft = Offset(0f, 0f),
-            size = Size(size.width + shift * 0.35f, size.height + shift * 0.25f),
+            size = Size(size.width + shift * 0.40f, size.height + shift * 0.30f),
             cornerRadius = cr,
             style = Stroke(width = stroke),
         )
         drawRoundRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    adaptive.glassHighlight.copy(alpha = (0.68f * rimBoost).coerceAtMost(0.95f)),
+                    adaptive.glassHighlight.copy(alpha = (0.74f * rimBoost).coerceAtMost(0.98f)),
                     adaptive.vibrant.copy(alpha = 0.24f),
-                    adaptive.glassHighlight.copy(alpha = 0.36f),
+                    adaptive.glassHighlight.copy(alpha = 0.42f),
                 ),
             ),
             topLeft = Offset.Zero,
             size = size,
             cornerRadius = cr,
-            style = Stroke(width = 1.dp.toPx()),
+            style = Stroke(width = 1.1.dp.toPx()),
         )
     }
 
@@ -309,20 +370,20 @@ private fun SlidingLiquidGlassPill(
                         ),
                     ),
                 )
-                .then(chromaticRim),
+                .then(bubbleOpticalFinish),
         )
         return
     }
 
     val intensity = appearance.glassIntensity.coerceIn(0.4f, 1.3f)
-    val pillTint = remember(colors, adaptive, intensity) {
-        adaptive.vibrant.copy(alpha = (0.30f * intensity).coerceIn(0.14f, 0.44f))
-            .compositeOver(adaptive.dominant.copy(alpha = 0.24f))
+    val pillTint = remember(colors, adaptive, intensity, energy) {
+        adaptive.vibrant.copy(alpha = ((0.26f + energy * 0.08f) * intensity).coerceIn(0.14f, 0.46f))
+            .compositeOver(adaptive.dominant.copy(alpha = 0.20f))
     }
     val highlight = remember(adaptive) {
         Highlight(
-            width = 1.5.dp,
-            alpha = 0.72f,
+            width = 1.6.dp,
+            alpha = 0.78f,
             style = HighlightStyle.Default(
                 color = adaptive.glassHighlight.copy(alpha = 1f),
                 angle = 45f,
@@ -337,10 +398,10 @@ private fun SlidingLiquidGlassPill(
                 backdrop = backdrop,
                 shape = { shape },
                 effects = {
-                    blur((3.5.dp * intensity).toPx())
+                    blur(((3.0f + energy * 1.4f).dp * intensity).toPx())
                     lens(
-                        refractionHeight = ((12f + stretchAmount * 5f).dp * intensity).toPx(),
-                        refractionAmount = ((26f + stretchAmount * 10f).dp * intensity).toPx(),
+                        refractionHeight = ((14f + energy * 8f).dp * intensity).toPx(),
+                        refractionAmount = ((30f + energy * 16f).dp * intensity).toPx(),
                     )
                 },
                 highlight = { highlight },
@@ -348,7 +409,7 @@ private fun SlidingLiquidGlassPill(
                 onDrawSurface = { drawRect(pillTint) },
             )
             .clip(shape)
-            .then(chromaticRim),
+            .then(bubbleOpticalFinish),
     )
 }
 
