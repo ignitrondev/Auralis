@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -757,14 +758,74 @@ private fun PlayerPanel(
                     )
                 }
             }
+            val outputRoute = rememberAudioOutputRoute()
+            val context = LocalContext.current
+            AnimatedVisibility(
+                visible = !expanded,
+                enter = enter + expandVertically(resize),
+                exit = exit + shrinkVertically(resize),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = spacing.xs),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AudioOutputBadge(
+                        route = outputRoute,
+                        onClick = { openAudioOutputSettings(context) },
+                    )
+                }
+            }
         }
     }
 }
 
-/**
- * A control on the panel: a bare icon, as on the reference, with no circle of its own (the panel
- * is the glass). On means a soft fill behind the icon, not a colour (spec 8.2.1).
- */
+@Composable
+private fun AudioOutputBadge(
+    route: AudioOutputRoute,
+    onClick: () -> Unit,
+) {
+    val colors = AuralisTheme.colors
+    val spacing = AuralisTheme.spacing
+    val icon = when (route.kind) {
+        AudioOutputKind.Bluetooth -> AuralisIcons.BluetoothAudio
+        AudioOutputKind.WiredHeadphones, AudioOutputKind.Usb -> AuralisIcons.Headphones
+        AudioOutputKind.Speaker -> AuralisIcons.Speaker
+    }
+    val label = route.name ?: stringResource(
+        when (route.kind) {
+            AudioOutputKind.Bluetooth -> R.string.feature_player_output_bluetooth
+            AudioOutputKind.WiredHeadphones -> R.string.feature_player_output_headphones
+            AudioOutputKind.Usb -> R.string.feature_player_output_usb
+            AudioOutputKind.Speaker -> R.string.feature_player_output_speaker
+        },
+    )
+    Row(
+        modifier = Modifier
+            .clip(AuralisTheme.shapes.capsule)
+            .background(colors.selection)
+            .border(1.dp, colors.borderSubtle, AuralisTheme.shapes.capsule)
+            .clickable(onClick = onClick)
+            .padding(horizontal = spacing.md, vertical = spacing.xs + spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs + spacing.xxs),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colors.contentPrimary,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = label,
+            style = AuralisTheme.typography.labelSmall,
+            color = colors.contentSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 @Composable
 private fun TransportButton(
     icon: ImageVector,

@@ -157,22 +157,46 @@ private fun Achievements(streak: ListeningStreak) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
-                    Text(
-                        text = stringResource(R.string.feature_library_achievements),
-                        style = AuralisTheme.typography.labelSmall,
-                        color = colors.contentSecondary,
-                    )
-                    Text(
-                        text = current,
-                        style = AuralisTheme.typography.sectionTitle,
-                        color = colors.contentPrimary,
-                    )
-                    Text(
-                        text = best,
-                        style = AuralisTheme.typography.bodySmall,
-                        color = colors.contentTertiary,
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(AuralisTheme.shapes.capsule)
+                            .background(if (streak.current > 0) colors.contentPrimary else colors.selection)
+                            .border(
+                                1.dp,
+                                if (streak.current > 0) colors.contentPrimary else colors.borderSubtle,
+                                AuralisTheme.shapes.capsule,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = AuralisIcons.Flame,
+                            contentDescription = null,
+                            tint = if (streak.current > 0) colors.background else colors.contentSecondary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                        Text(
+                            text = stringResource(R.string.feature_library_achievements),
+                            style = AuralisTheme.typography.labelSmall,
+                            color = colors.contentSecondary,
+                        )
+                        Text(
+                            text = current,
+                            style = AuralisTheme.typography.sectionTitle,
+                            color = colors.contentPrimary,
+                        )
+                        Text(
+                            text = best,
+                            style = AuralisTheme.typography.bodySmall,
+                            color = colors.contentTertiary,
+                        )
+                    }
                 }
                 Icon(
                     imageVector = AuralisIcons.Forward,
@@ -283,11 +307,22 @@ private fun AchievementsSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = stringResource(R.string.feature_library_achievements),
-                            style = AuralisTheme.typography.sectionTitle,
-                            color = colors.contentPrimary,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        ) {
+                            Icon(
+                                imageVector = AuralisIcons.Flame,
+                                contentDescription = null,
+                                tint = colors.contentPrimary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.feature_library_achievements),
+                                style = AuralisTheme.typography.sectionTitle,
+                                color = colors.contentPrimary,
+                            )
+                        }
                         GlassIconButton(
                             icon = AuralisIcons.Close,
                             contentDescription = stringResource(android.R.string.ok),

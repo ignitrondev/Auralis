@@ -27,4 +27,8 @@
     <string name="feature_player_no_playlists">No editable playlists found.</string>
     <string name="feature_player_playlist_failed">Playlist request failed. Try again.</string>
     <string name="feature_player_like_retry">Retry loading like status</string>
+    <string name="feature_player_output_speaker">Phone speaker</string>
+    <string name="feature_player_output_headphones">Headphones</string>
+    <string name="feature_player_output_bluetooth">Bluetooth</string>
+    <string name="feature_player_output_usb">USB audio</string>
 </resources>

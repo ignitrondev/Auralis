@@ -7,6 +7,7 @@ import com.ignitrondev.auralis.domain.model.ListeningDays
 import com.ignitrondev.auralis.domain.model.localListeningDate
 import kotlinx.coroutines.Job
 import android.content.Intent
+import android.media.audiofx.AudioEffect
 import androidx.core.net.toUri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -59,6 +60,7 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var persistence: QueuePersistence? = null
     private var retriedTrackId: String? = null
+    private var activeAudioEffectSessionId: Int = C.AUDIO_SESSION_ID_UNSET
 
     override fun onCreate() {
         super.onCreate()
@@ -91,6 +93,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        closeAudioEffectSession()
         scope.cancel()
         persistence?.release()
         persistence = null
@@ -163,11 +166,23 @@ class PlaybackService : MediaSessionService() {
             scope.launch(Dispatchers.IO) { resolver.prefetch(nextId) }
         }
 
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            if (activeAudioEffectSessionId != audioSessionId) {
+                closeAudioEffectSession()
+                if (player.isPlaying) {
+                    openAudioEffectSession(audioSessionId)
+                }
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             listeningJob?.cancel()
             if (isPlaying) {
                 errors.report(null)
+                openAudioEffectSession(player.audioSessionId)
                 listeningJob = scope.launch { localListeningDate().collect { listeningDays.record(it) } }
+            } else {
+                closeAudioEffectSession()
             }
         }
 
@@ -184,5 +199,32 @@ class PlaybackService : MediaSessionService() {
             }
             errors.report(PlaybackErrors.classify(error))
         }
+    }
+
+    private fun openAudioEffectSession(sessionId: Int) {
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        if (activeAudioEffectSessionId == sessionId) return
+        closeAudioEffectSession()
+        sendBroadcast(
+            Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+            },
+        )
+        activeAudioEffectSessionId = sessionId
+    }
+
+    private fun closeAudioEffectSession() {
+        val sessionId = activeAudioEffectSessionId
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        sendBroadcast(
+            Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+            },
+        )
+        activeAudioEffectSessionId = C.AUDIO_SESSION_ID_UNSET
     }
 }
