@@ -5,6 +5,8 @@ package com.ignitrondev.auralis.feature.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,8 +23,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -348,19 +353,69 @@ private fun UpdatesContent(installedVersion: String, update: UpdateState, onChec
                 }
             }
         } else {
-            GlassButton(
-                text = stringResource(R.string.feature_settings_check_for_updates),
+            HorizontalDivider(color = colors.borderSubtle)
+            SettingsActionRow(
                 icon = AuralisIcons.Retry,
-                onClick = onCheck,
+                label = stringResource(R.string.feature_settings_check_for_updates),
                 enabled = update != UpdateState.Checking,
+                onClick = onCheck,
             )
         }
-        GlassButton(text = stringResource(R.string.feature_settings_release_notes), icon = AuralisIcons.Forward, onClick = onOpenWhatsNew)
+        HorizontalDivider(color = colors.borderSubtle)
+        SettingsActionRow(
+            icon = AuralisIcons.Lyrics,
+            label = stringResource(R.string.feature_settings_release_notes),
+            trailingIcon = AuralisIcons.Forward,
+            onClick = onOpenWhatsNew,
+        )
         Text(
             stringResource(R.string.feature_settings_update_auto_check),
             style = AuralisTheme.typography.bodySmall,
             color = colors.contentTertiary,
         )
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    trailingIcon: ImageVector? = null,
+) {
+    val colors = AuralisTheme.colors
+    val spacing = AuralisTheme.spacing
+    val contentColor = if (enabled) colors.contentPrimary else colors.contentDisabled
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AuralisTheme.shapes.medium)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = spacing.sm, horizontal = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            style = AuralisTheme.typography.itemTitle,
+            color = contentColor,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailingIcon != null) {
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = colors.contentSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 

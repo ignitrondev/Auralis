@@ -42,7 +42,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ignitrondev.auralis.core.designsystem.component.GlassLayers
 import com.ignitrondev.auralis.core.designsystem.component.GlassSearchBar
+import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.LocalBottomChromePadding
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisTheme
@@ -114,35 +116,49 @@ fun SearchScreen(
             }
         }
     }
-    Column(modifier = modifier.fillMaxSize().imePadding()) {
-        Box(Modifier.padding(start = spacing.screenGutter, end = spacing.screenGutter, top = top + spacing.md, bottom = spacing.lg)) {
-            GlassSearchBar(
-                query = state.query,
-                onQueryChange = onQueryChange,
-                onSearch = {
-                    keyboard?.hide()
-                    onSearch(it)
-                },
-                placeholder = stringResource(R.string.feature_search_placeholder),
-                modifier = pillModifier.height(64.dp),
-                iconModifier = iconModifier,
-                focusRequester = requester,
-                onClose = {
-                    keyboard?.hide()
-                    onClose()
-                },
-            )
-        }
-        Box(modifier = Modifier.weight(1f)) {
+    val contentTopPadding = top + spacing.md + 64.dp + spacing.md
+    GlassLayers(
+        modifier = modifier.fillMaxSize().imePadding(),
+        overlay = {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(start = spacing.screenGutter, end = spacing.screenGutter, top = top + spacing.md),
+            ) {
+                GlassSearchBar(
+                    query = state.query,
+                    onQueryChange = onQueryChange,
+                    onSearch = {
+                        keyboard?.hide()
+                        onSearch(it)
+                    },
+                    placeholder = stringResource(R.string.feature_search_placeholder),
+                    modifier = pillModifier.height(64.dp),
+                    iconModifier = iconModifier,
+                    style = GlassStyle.Floating,
+                    focusRequester = requester,
+                    onClose = {
+                        keyboard?.hide()
+                        onClose()
+                    },
+                )
+            }
+        },
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             when (val results = state.results) {
-                SearchResultsState.Idle -> RecentSearches(state.recentSearches, onSearch, onRemoveRecent)
+                SearchResultsState.Idle -> RecentSearches(state.recentSearches, contentTopPadding, onSearch, onRemoveRecent)
                 is SearchResultsState.Query -> when (val catalog = results.state) {
-                    CatalogUiState.Loading -> LoadingState()
-                    is CatalogUiState.Error -> ErrorState(catalog.reason, onRetry)
+                    CatalogUiState.Loading -> LoadingState(Modifier.padding(top = contentTopPadding))
+                    is CatalogUiState.Error -> ErrorState(catalog.reason, onRetry, Modifier.padding(top = contentTopPadding))
                     is CatalogUiState.Content -> if (catalog.data.isEmpty) {
-                        MessageState(stringResource(R.string.feature_search_no_results, results.query))
+                        MessageState(
+                            stringResource(R.string.feature_search_no_results, results.query),
+                            Modifier.padding(top = contentTopPadding),
+                        )
                     } else {
-                        Results(catalog.data, actions)
+                        Results(catalog.data, contentTopPadding, actions)
                     }
                 }
             }
@@ -151,13 +167,21 @@ fun SearchScreen(
 }
 
 @Composable
-private fun RecentSearches(recent: List<String>, onSearch: (String) -> Unit, onRemove: (String) -> Unit) {
+private fun RecentSearches(
+    recent: List<String>,
+    topPadding: androidx.compose.ui.unit.Dp,
+    onSearch: (String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
     if (recent.isEmpty()) {
-        MessageState(stringResource(R.string.feature_search_hint))
+        MessageState(stringResource(R.string.feature_search_hint), Modifier.padding(top = topPadding))
         return
     }
     val spacing = AuralisTheme.spacing
-    LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomChromePadding.current + spacing.lg)) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = topPadding, bottom = LocalBottomChromePadding.current + spacing.lg),
+    ) {
         item { SectionTitle(stringResource(R.string.feature_search_recent)) }
         items(recent, key = { it }) { query ->
             Row(
@@ -189,14 +213,21 @@ private fun RecentSearches(recent: List<String>, onSearch: (String) -> Unit, onR
 }
 
 @Composable
-private fun Results(results: SearchResults, actions: CatalogActions) {
+private fun Results(
+    results: SearchResults,
+    topPadding: androidx.compose.ui.unit.Dp,
+    actions: CatalogActions,
+) {
     val spacing = AuralisTheme.spacing
     val songs = stringResource(R.string.feature_search_songs)
     val albums = stringResource(R.string.feature_search_albums)
     val artists = stringResource(R.string.feature_search_artists)
     val playlists = stringResource(R.string.feature_search_playlists)
     val top = stringResource(R.string.feature_search_top_result)
-    LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomChromePadding.current + spacing.lg)) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = topPadding, bottom = LocalBottomChromePadding.current + spacing.lg),
+    ) {
         results.topResult?.let { best ->
             group(top, "top", listOf(best), actions, results)
         }

@@ -87,6 +87,8 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.ignitrondev.auralis.core.designsystem.component.GlassButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
+import com.ignitrondev.auralis.core.designsystem.component.GlassLayers
+import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisTheme
@@ -556,7 +558,7 @@ private fun ActiveOrbitCameraView(
     val activeMask = pickedPhoto?.mask ?: liveSubjectMask
     val activeBounds = pickedPhoto?.bounds ?: liveSubjectBounds
 
-    Box(
+    GlassLayers(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
@@ -564,203 +566,210 @@ private fun ActiveOrbitCameraView(
                     orbitPhase += dragAmount * 0.006f
                 }
             },
+        overlay = {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = AuralisTheme.spacing.lg, vertical = AuralisTheme.spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                GlassIconButton(
+                    icon = AuralisIcons.Close,
+                    contentDescription = stringResource(R.string.feature_camera_close),
+                    onClick = onClose,
+                    style = GlassStyle.Floating,
+                )
+
+                StatusPill(
+                    likedSongs = state.likedSongs,
+                    onSignIn = onSignIn,
+                    onRetry = onRetryLiked,
+                    modifier = Modifier.weight(1f, fill = false).padding(horizontal = AuralisTheme.spacing.sm),
+                )
+
+                if (isGalleryMode) {
+                    GlassIconButton(
+                        icon = AuralisIcons.Camera,
+                        contentDescription = stringResource(R.string.feature_camera_back_to_camera),
+                        onClick = onClearPickedPhoto,
+                        style = GlassStyle.Floating,
+                    )
+                } else {
+                    GlassIconButton(
+                        icon = AuralisIcons.FlipCamera,
+                        contentDescription = stringResource(R.string.feature_camera_flip),
+                        onClick = onToggleLens,
+                        style = GlassStyle.Floating,
+                    )
+                }
+            }
+
+            val toastText = when {
+                galleryErrorVisible -> stringResource(R.string.feature_camera_gallery_failed)
+                state.captureStatus == OrbitCaptureStatus.Saved -> stringResource(R.string.feature_camera_saved)
+                state.captureStatus == OrbitCaptureStatus.Failed -> stringResource(R.string.feature_camera_capture_failed)
+                else -> null
+            }
+
+            AnimatedVisibility(
+                visible = toastText != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 168.dp),
+            ) {
+                GlassSurface(shape = AuralisTheme.shapes.capsule, style = GlassStyle.Floating) {
+                    Text(
+                        text = toastText.orEmpty(),
+                        style = AuralisTheme.typography.label,
+                        color = AuralisTheme.colors.contentPrimary,
+                        modifier = Modifier.padding(horizontal = AuralisTheme.spacing.lg, vertical = AuralisTheme.spacing.sm),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = AuralisTheme.spacing.xl, start = AuralisTheme.spacing.xl, end = AuralisTheme.spacing.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.lg),
+            ) {
+                val ultrawideLabel = OrbitLayoutEngine.formatUltrawideLabel(minZoomRatio)
+                if (ultrawideLabel != null && !cameraUnavailable && !isGalleryMode) {
+                    ZoomSelectorPill(
+                        ultrawideLabel = ultrawideLabel,
+                        minZoomRatio = minZoomRatio,
+                        currentZoomRatio = currentZoomRatio,
+                        onSelectZoom = { ratio ->
+                            boundCamera?.cameraControl?.setZoomRatio(ratio)
+                        },
+                    )
+                }
+
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlassIconButton(
+                        icon = AuralisIcons.PhotoLibrary,
+                        contentDescription = stringResource(R.string.feature_camera_pick_gallery),
+                        onClick = onPickFromGallery,
+                        enabled = !isCapturing && !loadingGalleryPhoto,
+                        size = 54.dp,
+                        style = GlassStyle.Floating,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    )
+
+                    ShutterButton(
+                        enabled = (isGalleryMode || !cameraUnavailable) && !isCapturing && !loadingGalleryPhoto,
+                        capturing = isCapturing,
+                        isSaveMode = isGalleryMode,
+                        onClick = ::triggerCapture,
+                    )
+                }
+            }
+        },
     ) {
-        if (pickedPhoto != null) {
-            Image(
-                bitmap = pickedPhoto.bitmap.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val placements = OrbitLayoutEngine.computePlacements(
-                    count = state.cards.size,
-                    phaseRadians = orbitPhase,
-                    viewportWidth = size.width,
-                    viewportHeight = size.height,
-                    subjectBounds = activeBounds,
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (pickedPhoto != null) {
+                Image(
+                    bitmap = pickedPhoto.bitmap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                renderer.drawOrbitScene(
-                    canvas = drawContext.canvas.nativeCanvas,
-                    cards = state.cards,
-                    artworks = artworks,
-                    placements = placements,
-                    subjectMask = activeMask,
-                )
-            }
-        } else if (cameraUnavailable) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(AuralisTheme.colors.background),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.feature_camera_unavailable),
-                    style = AuralisTheme.typography.body,
-                    color = AuralisTheme.colors.contentSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(AuralisTheme.spacing.xl),
-                )
-            }
-        } else {
-            AndroidView(
-                factory = { ctx ->
-                    PreviewView(ctx).apply {
-                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                        scaleType = PreviewView.ScaleType.FILL_CENTER
-                    }.also { previewView = it }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val placements = OrbitLayoutEngine.computePlacements(
-                    count = state.cards.size,
-                    phaseRadians = orbitPhase,
-                    viewportWidth = size.width,
-                    viewportHeight = size.height,
-                    subjectBounds = activeBounds,
-                )
-                renderer.drawOrbitScene(
-                    canvas = drawContext.canvas.nativeCanvas,
-                    cards = state.cards,
-                    artworks = artworks,
-                    placements = placements,
-                    subjectMask = activeMask,
-                )
-            }
-        }
-
-        if (loadingGalleryPhoto) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(36.dp),
-                )
-            }
-        }
-
-        val flashAlpha by animateFloatAsState(
-            targetValue = if (flashVisible) 0.7f else 0f,
-            label = "shutterFlash",
-        )
-        if (flashAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.White.copy(alpha = flashAlpha)),
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = AuralisTheme.spacing.lg, vertical = AuralisTheme.spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            GlassIconButton(
-                icon = AuralisIcons.Close,
-                contentDescription = stringResource(R.string.feature_camera_close),
-                onClick = onClose,
-            )
-
-            StatusPill(
-                likedSongs = state.likedSongs,
-                onSignIn = onSignIn,
-                onRetry = onRetryLiked,
-                modifier = Modifier.weight(1f, fill = false).padding(horizontal = AuralisTheme.spacing.sm),
-            )
-
-            if (isGalleryMode) {
-                GlassIconButton(
-                    icon = AuralisIcons.Camera,
-                    contentDescription = stringResource(R.string.feature_camera_back_to_camera),
-                    onClick = onClearPickedPhoto,
-                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val placements = OrbitLayoutEngine.computePlacements(
+                        count = state.cards.size,
+                        phaseRadians = orbitPhase,
+                        viewportWidth = size.width,
+                        viewportHeight = size.height,
+                        subjectBounds = activeBounds,
+                    )
+                    renderer.drawOrbitScene(
+                        canvas = drawContext.canvas.nativeCanvas,
+                        cards = state.cards,
+                        artworks = artworks,
+                        placements = placements,
+                        subjectMask = activeMask,
+                    )
+                }
+            } else if (cameraUnavailable) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AuralisTheme.colors.background),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.feature_camera_unavailable),
+                        style = AuralisTheme.typography.body,
+                        color = AuralisTheme.colors.contentSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(AuralisTheme.spacing.xl),
+                    )
+                }
             } else {
-                GlassIconButton(
-                    icon = AuralisIcons.FlipCamera,
-                    contentDescription = stringResource(R.string.feature_camera_flip),
-                    onClick = onToggleLens,
-                )
-            }
-        }
-
-        val toastText = when {
-            galleryErrorVisible -> stringResource(R.string.feature_camera_gallery_failed)
-            state.captureStatus == OrbitCaptureStatus.Saved -> stringResource(R.string.feature_camera_saved)
-            state.captureStatus == OrbitCaptureStatus.Failed -> stringResource(R.string.feature_camera_capture_failed)
-            else -> null
-        }
-
-        AnimatedVisibility(
-            visible = toastText != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 168.dp),
-        ) {
-            GlassSurface(shape = AuralisTheme.shapes.capsule) {
-                Text(
-                    text = toastText.orEmpty(),
-                    style = AuralisTheme.typography.label,
-                    color = AuralisTheme.colors.contentPrimary,
-                    modifier = Modifier.padding(horizontal = AuralisTheme.spacing.lg, vertical = AuralisTheme.spacing.sm),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = AuralisTheme.spacing.xl, start = AuralisTheme.spacing.xl, end = AuralisTheme.spacing.xl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.lg),
-        ) {
-            val ultrawideLabel = OrbitLayoutEngine.formatUltrawideLabel(minZoomRatio)
-            if (ultrawideLabel != null && !cameraUnavailable && !isGalleryMode) {
-                ZoomSelectorPill(
-                    ultrawideLabel = ultrawideLabel,
-                    minZoomRatio = minZoomRatio,
-                    currentZoomRatio = currentZoomRatio,
-                    onSelectZoom = { ratio ->
-                        boundCamera?.cameraControl?.setZoomRatio(ratio)
+                AndroidView(
+                    factory = { ctx ->
+                        PreviewView(ctx).apply {
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                            scaleType = PreviewView.ScaleType.FILL_CENTER
+                        }.also { previewView = it }
                     },
+                    modifier = Modifier.fillMaxSize(),
                 )
+
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val placements = OrbitLayoutEngine.computePlacements(
+                        count = state.cards.size,
+                        phaseRadians = orbitPhase,
+                        viewportWidth = size.width,
+                        viewportHeight = size.height,
+                        subjectBounds = activeBounds,
+                    )
+                    renderer.drawOrbitScene(
+                        canvas = drawContext.canvas.nativeCanvas,
+                        cards = state.cards,
+                        artworks = artworks,
+                        placements = placements,
+                        subjectMask = activeMask,
+                    )
+                }
             }
 
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                GlassIconButton(
-                    icon = AuralisIcons.PhotoLibrary,
-                    contentDescription = stringResource(R.string.feature_camera_pick_gallery),
-                    onClick = onPickFromGallery,
-                    enabled = !isCapturing && !loadingGalleryPhoto,
-                    size = 54.dp,
-                    modifier = Modifier.align(Alignment.CenterStart),
-                )
+            if (loadingGalleryPhoto) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+            }
 
-                ShutterButton(
-                    enabled = (isGalleryMode || !cameraUnavailable) && !isCapturing && !loadingGalleryPhoto,
-                    capturing = isCapturing,
-                    isSaveMode = isGalleryMode,
-                    onClick = ::triggerCapture,
+            val flashAlpha by animateFloatAsState(
+                targetValue = if (flashVisible) 0.7f else 0f,
+                label = "shutterFlash",
+            )
+            if (flashAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.White.copy(alpha = flashAlpha)),
                 )
             }
         }
@@ -777,7 +786,7 @@ private fun StatusPill(
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
 
-    GlassSurface(modifier = modifier, shape = AuralisTheme.shapes.capsule) {
+    GlassSurface(modifier = modifier, shape = AuralisTheme.shapes.capsule, style = GlassStyle.Floating) {
         when (likedSongs) {
             OrbitLikedSongsState.Loading -> {
                 Text(
@@ -858,7 +867,7 @@ private fun ZoomSelectorPill(
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
 
-    GlassSurface(shape = AuralisTheme.shapes.capsule) {
+    GlassSurface(shape = AuralisTheme.shapes.capsule, style = GlassStyle.Floating) {
         Row(
             modifier = Modifier.padding(spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),

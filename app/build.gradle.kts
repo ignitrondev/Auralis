@@ -17,7 +17,7 @@ val releaseKeyPassword = providers.gradleProperty("auralisReleaseKeyPassword")
     .orElse(providers.environmentVariable("ANDROID_KEY_PASSWORD"))
     .orNull
 val releaseVersionCode = providers.gradleProperty("auralisVersionCode").orElse("1").get().toInt()
-val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("3.1.3").get()
+val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("3.2.0").get()
 
 android {
     namespace = "com.ignitrondev.auralis"

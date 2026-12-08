@@ -17,7 +17,9 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,18 +29,23 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -311,59 +318,212 @@ fun NowPlayingScreen(
 @Composable
 private fun PlaylistPicker(trackId: String, viewModel: NowPlayingViewModel, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val spacing = AuralisTheme.spacing
+    val colors = AuralisTheme.colors
     var choices by remember { mutableStateOf<List<MusicPlaylist>?>(null) }
     var failure by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
+    var savingId by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    val saving = savingId != null
+
     LaunchedEffect(attempt) {
         failure = false
         try {
             choices = viewModel.editablePlaylists()
-        } catch (error: CatalogException) {
+        } catch (_: CatalogException) {
             failure = true
         }
     }
-    AlertDialog(
+
+    Dialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(stringResource(R.string.feature_player_add_playlist)) },
-        text = {
-            Column {
-                when {
-                    failure -> Text(stringResource(R.string.feature_player_playlist_failed))
-                    choices == null -> Text(stringResource(R.string.feature_player_loading_playlists))
-                    choices?.isEmpty() == true -> Text(stringResource(R.string.feature_player_no_playlists))
-                }
-                LazyColumn {
-                    items(choices.orEmpty(), key = { it.id }) { playlist ->
-                        TextButton(enabled = !saving, onClick = {
-                            if (!saving) {
-                                saving = true
-                                failure = false
-                                scope.launch {
-                                    try {
-                                        viewModel.addTrackToPlaylist(playlist.id, trackId)
-                                        onDismiss()
-                                    } catch (error: CatalogException) {
-                                        failure = true
-                                    } finally {
-                                        saving = false
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        BackHandler(enabled = !saving, onBack = onDismiss)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.6f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { if (!saving) onDismiss() },
+                ),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            GlassSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.md, vertical = spacing.md)
+                    .navigationBarsPadding()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                shape = AuralisTheme.shapes.extraLarge,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(spacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(AuralisTheme.shapes.capsule)
+                            .background(colors.borderSubtle),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.feature_player_add_playlist),
+                            style = AuralisTheme.typography.sectionTitle,
+                            color = colors.contentPrimary,
+                        )
+                        GlassIconButton(
+                            icon = AuralisIcons.Close,
+                            contentDescription = stringResource(android.R.string.cancel),
+                            onClick = onDismiss,
+                            enabled = !saving,
+                            size = 40.dp,
+                        )
+                    }
+                    when {
+                        failure && choices == null -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                                Text(
+                                    text = stringResource(R.string.feature_player_playlist_failed),
+                                    style = AuralisTheme.typography.body,
+                                    color = colors.contentSecondary,
+                                )
+                                GlassButton(
+                                    text = stringResource(R.string.feature_player_lyrics_retry),
+                                    icon = AuralisIcons.Retry,
+                                    onClick = { attempt++ },
+                                )
+                            }
+                        }
+                        choices == null -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = spacing.lg),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = colors.contentSecondary,
+                                    trackColor = colors.selection,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.feature_player_loading_playlists),
+                                    style = AuralisTheme.typography.body,
+                                    color = colors.contentSecondary,
+                                )
+                            }
+                        }
+                        choices?.isEmpty() == true -> {
+                            Text(
+                                text = stringResource(R.string.feature_player_no_playlists),
+                                style = AuralisTheme.typography.body,
+                                color = colors.contentSecondary,
+                                modifier = Modifier.padding(vertical = spacing.md),
+                            )
+                        }
+                        else -> {
+                            if (failure) {
+                                Text(
+                                    text = stringResource(R.string.feature_player_playlist_failed),
+                                    style = AuralisTheme.typography.bodySmall,
+                                    color = colors.contentSecondary,
+                                )
+                            }
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                items(choices.orEmpty(), key = { it.id }) { playlist ->
+                                    val isRowSaving = savingId == playlist.id
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(AuralisTheme.shapes.large)
+                                            .background(colors.selection)
+                                            .border(1.dp, colors.borderSubtle, AuralisTheme.shapes.large)
+                                            .clickable(enabled = !saving) {
+                                                savingId = playlist.id
+                                                failure = false
+                                                scope.launch {
+                                                    try {
+                                                        viewModel.addTrackToPlaylist(playlist.id, trackId)
+                                                        onDismiss()
+                                                    } catch (_: CatalogException) {
+                                                        failure = true
+                                                    } finally {
+                                                        savingId = null
+                                                    }
+                                                }
+                                            }
+                                            .padding(spacing.sm + spacing.xxs),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                                    ) {
+                                        Artwork(
+                                            uri = playlist.artworkUri,
+                                            contentDescription = null,
+                                            shape = AuralisTheme.shapes.small,
+                                            modifier = Modifier.size(44.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = playlist.title,
+                                                style = AuralisTheme.typography.itemTitle,
+                                                color = colors.contentPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            playlist.author?.let { author ->
+                                                if (author.isNotBlank()) {
+                                                    Text(
+                                                        text = author,
+                                                        style = AuralisTheme.typography.itemSubtitle,
+                                                        color = colors.contentSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (isRowSaving) {
+                                            CircularProgressIndicator(
+                                                color = colors.contentPrimary,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = AuralisIcons.Add,
+                                                contentDescription = null,
+                                                tint = colors.contentSecondary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }) { Text(playlist.title) }
+                        }
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (choices == null && failure) {
-                TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.feature_player_lyrics_retry)) }
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-        },
-    )
+        }
+    }
 }
 
 @Composable

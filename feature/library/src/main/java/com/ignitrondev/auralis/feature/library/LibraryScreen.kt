@@ -3,36 +3,58 @@
  */
 package com.ignitrondev.auralis.feature.library
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.pluralStringResource
-import com.ignitrondev.auralis.domain.model.ListeningStreak
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ignitrondev.auralis.core.designsystem.component.GlassButton
+import com.ignitrondev.auralis.core.designsystem.component.GlassCard
+import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
+import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.component.LocalBottomChromePadding
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisTheme
@@ -50,6 +72,7 @@ import com.ignitrondev.auralis.domain.model.CatalogSection
 import com.ignitrondev.auralis.domain.model.HistorySection
 import com.ignitrondev.auralis.domain.model.LibraryCollection
 import com.ignitrondev.auralis.domain.model.ListeningHistory
+import com.ignitrondev.auralis.domain.model.ListeningStreak
 import com.ignitrondev.auralis.domain.model.MusicAlbum
 import com.ignitrondev.auralis.domain.model.MusicPlaylist
 import com.ignitrondev.auralis.domain.model.MusicTrack
@@ -116,32 +139,266 @@ fun LibraryScreen(
 @Composable
 private fun Achievements(streak: ListeningStreak) {
     var open by rememberSaveable { mutableStateOf(false) }
+    val spacing = AuralisTheme.spacing
+    val colors = AuralisTheme.colors
     val current = pluralStringResource(R.plurals.feature_library_streak, streak.current, streak.current)
-    GlassButton(
-        text = stringResource(R.string.feature_library_achievement_summary, current),
+    val best = pluralStringResource(R.plurals.feature_library_best_streak, streak.best, streak.best)
+
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.screenGutter)
+            .padding(top = spacing.md, bottom = spacing.xs),
         onClick = { open = true },
-        modifier = Modifier.padding(horizontal = AuralisTheme.spacing.screenGutter, vertical = AuralisTheme.spacing.sm),
-    )
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(stringResource(R.string.feature_library_achievements)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(current)
-                    Text(pluralStringResource(R.plurals.feature_library_best_streak, streak.best, streak.best))
-                    Text(stringResource(R.string.feature_library_streak_rule), modifier = Modifier.padding(vertical = AuralisTheme.spacing.md))
-                    ListeningStreak.milestones.forEach { goal ->
-                        val label = pluralStringResource(R.plurals.feature_library_streak, goal, goal)
-                        val status = if (streak.best >= goal) R.string.feature_library_badge_unlocked else R.string.feature_library_badge_locked
-                        Text(stringResource(status, label), modifier = Modifier.padding(vertical = AuralisTheme.spacing.xs))
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                    Text(
+                        text = stringResource(R.string.feature_library_achievements),
+                        style = AuralisTheme.typography.labelSmall,
+                        color = colors.contentSecondary,
+                    )
+                    Text(
+                        text = current,
+                        style = AuralisTheme.typography.sectionTitle,
+                        color = colors.contentPrimary,
+                    )
+                    Text(
+                        text = best,
+                        style = AuralisTheme.typography.bodySmall,
+                        color = colors.contentTertiary,
+                    )
+                }
+                Icon(
+                    imageVector = AuralisIcons.Forward,
+                    contentDescription = null,
+                    tint = colors.contentSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                ListeningStreak.milestones.forEach { goal ->
+                    val unlocked = streak.best >= goal
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(AuralisTheme.shapes.capsule)
+                            .background(if (unlocked) colors.contentPrimary else colors.selection)
+                            .border(
+                                1.dp,
+                                if (unlocked) colors.contentPrimary else colors.borderSubtle,
+                                AuralisTheme.shapes.capsule,
+                            )
+                            .padding(vertical = spacing.xs + spacing.xxs, horizontal = spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        if (unlocked) {
+                            Icon(
+                                imageVector = AuralisIcons.Saved,
+                                contentDescription = null,
+                                tint = colors.background,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = "${goal}d",
+                            style = AuralisTheme.typography.labelSmall,
+                            color = if (unlocked) colors.background else colors.contentSecondary,
+                        )
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { open = false }) { Text(stringResource(android.R.string.ok)) }
-            },
+            }
+        }
+    }
+
+    if (open) {
+        AchievementsSheet(streak = streak, current = current, best = best, onDismiss = { open = false })
+    }
+}
+
+@Composable
+private fun AchievementsSheet(
+    streak: ListeningStreak,
+    current: String,
+    best: String,
+    onDismiss: () -> Unit,
+) {
+    val spacing = AuralisTheme.spacing
+    val colors = AuralisTheme.colors
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        BackHandler(onBack = onDismiss)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.6f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            GlassSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.md, vertical = spacing.md)
+                    .navigationBarsPadding()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                shape = AuralisTheme.shapes.extraLarge,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(spacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(spacing.lg),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(AuralisTheme.shapes.capsule)
+                            .background(colors.borderSubtle),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.feature_library_achievements),
+                            style = AuralisTheme.typography.sectionTitle,
+                            color = colors.contentPrimary,
+                        )
+                        GlassIconButton(
+                            icon = AuralisIcons.Close,
+                            contentDescription = stringResource(android.R.string.ok),
+                            onClick = onDismiss,
+                            size = 40.dp,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                    ) {
+                        StreakStatTile(
+                            value = current,
+                            label = stringResource(R.string.feature_library_achievements),
+                            modifier = Modifier.weight(1f),
+                        )
+                        StreakStatTile(
+                            value = best,
+                            label = "",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.feature_library_streak_rule),
+                        style = AuralisTheme.typography.bodySmall,
+                        color = colors.contentSecondary,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        ListeningStreak.milestones.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                pair.forEach { goal ->
+                                    val unlocked = streak.best >= goal
+                                    val label = pluralStringResource(R.plurals.feature_library_streak, goal, goal)
+                                    val status = if (unlocked) {
+                                        R.string.feature_library_badge_unlocked
+                                    } else {
+                                        R.string.feature_library_badge_locked
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(AuralisTheme.shapes.large)
+                                            .background(if (unlocked) colors.contentPrimary else colors.selection)
+                                            .border(
+                                                1.dp,
+                                                if (unlocked) colors.contentPrimary else colors.borderSubtle,
+                                                AuralisTheme.shapes.large,
+                                            )
+                                            .padding(spacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                        ) {
+                                            if (unlocked) {
+                                                Icon(
+                                                    imageVector = AuralisIcons.Saved,
+                                                    contentDescription = null,
+                                                    tint = colors.background,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                            Text(
+                                                text = label,
+                                                style = AuralisTheme.typography.itemTitle,
+                                                color = if (unlocked) colors.background else colors.contentPrimary,
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(status, label),
+                                            style = AuralisTheme.typography.labelSmall,
+                                            color = if (unlocked) colors.background.copy(alpha = 0.78f) else colors.contentTertiary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreakStatTile(value: String, label: String, modifier: Modifier = Modifier) {
+    val colors = AuralisTheme.colors
+    Column(
+        modifier = modifier
+            .clip(AuralisTheme.shapes.large)
+            .background(colors.selection)
+            .border(1.dp, colors.borderSubtle, AuralisTheme.shapes.large)
+            .padding(AuralisTheme.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.xxs),
+    ) {
+        Text(
+            text = value,
+            style = AuralisTheme.typography.itemTitle,
+            color = colors.contentPrimary,
         )
+        if (label.isNotBlank()) {
+            Text(
+                text = label,
+                style = AuralisTheme.typography.labelSmall,
+                color = colors.contentTertiary,
+            )
+        }
     }
 }
 

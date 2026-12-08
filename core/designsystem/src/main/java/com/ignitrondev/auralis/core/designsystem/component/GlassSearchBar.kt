@@ -46,6 +46,7 @@ fun GlassSearchBar(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
     iconModifier: Modifier = Modifier,
+    style: GlassStyle = GlassStyle.Standard,
     onClose: (() -> Unit)? = null,
 ) {
     val colors = AuralisTheme.colors
@@ -55,6 +56,7 @@ fun GlassSearchBar(
             .fillMaxWidth()
             .height(52.dp),
         shape = AuralisTheme.shapes.capsule,
+        style = style,
     ) {
         Row(
             modifier = Modifier
