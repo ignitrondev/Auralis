@@ -270,18 +270,23 @@ class YouTubeMusicProvider internal constructor(
         timed ?: LyricsParser.parse(browse(lyricsId))
     }
 
-    /**
-     * Resolves a direct audio URL for [trackId]. SABR and HLS are disabled: the player streams a
-     * plain progressive URL, in byte-range chunks when the server requires it.
-     */
     override suspend fun resolveStream(trackId: String): PlayableStream =
+        resolveStreamWithQuality(trackId, AudioQuality.HIGH)
+
+    suspend fun resolveMp4Stream(trackId: String): PlayableStream =
+        resolveStreamWithQuality(trackId, AudioQuality.MP4)
+
+    private suspend fun resolveStreamWithQuality(
+        trackId: String,
+        audioQuality: AudioQuality,
+    ): PlayableStream =
         try {
             val hints = ContentHints().withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true)
             val stream = session.extractor.extract(
                 videoId = trackId,
                 hints = hints,
                 excludedClients = emptySet(),
-                audioQuality = AudioQuality.HIGH,
+                audioQuality = audioQuality,
                 clientPlaybackNonce = generateClientPlaybackNonce(),
             ) ?: throw StreamException(StreamException.Reason.NoStream, "no playable stream")
             PlayableStream(
@@ -306,8 +311,6 @@ class YouTubeMusicProvider internal constructor(
                 StreamResolveException.Reason.EXPLICIT_UNSUPPORTED,
                 StreamResolveException.Reason.NO_MUSIC_VIDEO,
                 -> StreamException.Reason.Unavailable
-                // Signed out, "no playable stream" means YouTube refused anonymous playback
-                // (LOGIN_REQUIRED for every client): signing in is the fix (spec 12.1).
                 else -> if (session.innerTube.hasSapCookieAuth()) StreamException.Reason.NoStream else StreamException.Reason.Blocked
             }
             throw StreamException(reason, "stream: ${error.reason}", error)

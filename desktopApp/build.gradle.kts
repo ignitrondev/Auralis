@@ -1,4 +1,5 @@
 import org.gradle.internal.os.OperatingSystem
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -6,8 +7,15 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
 }
 
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
 kotlin {
-    jvmToolchain(17)
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
 }
 
 val javafxPlatform = when {
@@ -36,11 +44,17 @@ compose.desktop {
         mainClass = "com.ignitrondev.auralis.desktop.MainKt"
         nativeDistributions {
             packageName = "Orbiters"
-            // The release workflow passes the tag's version; an MSI version is three numbers.
-            packageVersion = providers.gradleProperty("auralisDesktopVersion").getOrElse("4.0.3")
-            // The whole Java runtime. The tool that guesses the needed modules misses java.net.http,
-            // which the network client loads, and a missing module only fails once the app runs.
-            includeAllModules = true
+            packageVersion = providers.gradleProperty("auralisDesktopVersion").getOrElse("4.0.6")
+            modules(
+                "java.desktop",
+                "java.logging",
+                "java.naming",
+                "java.net.http",
+                "java.xml",
+                "jdk.crypto.ec",
+                "jdk.httpserver",
+                "jdk.unsupported",
+            )
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi)
             windows {
                 iconFile.set(project.file("src/main/resources/orbiters.ico"))
