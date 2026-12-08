@@ -33,7 +33,6 @@
     <string name="feature_camera_bg_adaptive">Adaptive</string>
     <string name="feature_camera_bg_artwork">Artwork</string>
     <string name="feature_camera_bg_hybrid">Hybrid</string>
-    <string name="feature_camera_debug_mask">Debug</string>
     <string name="feature_camera_settings_open">Orbit Studio settings</string>
     <string name="feature_camera_settings_title">Orbit Studio</string>
     <string name="feature_camera_settings_reset">Reset to Default</string>
@@ -72,9 +71,12 @@
     <string name="feature_camera_theme_silver">Silver</string>
     <string name="feature_camera_theme_mono">Mono</string>
     <string name="feature_camera_tab_songs">Songs</string>
+    <string name="feature_camera_tab_playlists">Playlists</string>
     <string name="feature_camera_tab_albums">Albums</string>
-    <string name="feature_camera_search_music">Search songs or albums…</string>
+    <string name="feature_camera_search_music">Search songs, playlists, albums…</string>
     <string name="feature_camera_no_songs">No songs found</string>
+    <string name="feature_camera_saved_playlists">Your playlists</string>
+    <string name="feature_camera_no_playlists">No playlists found</string>
     <string name="feature_camera_use_selected_songs">Use %1$d songs</string>
     <string name="feature_camera_clear_selection">Clear</string>
     <string name="feature_camera_custom_orbiting_count">%1$d songs orbiting</string>

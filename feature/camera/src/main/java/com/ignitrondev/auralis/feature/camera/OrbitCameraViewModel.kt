@@ -7,6 +7,7 @@ import com.ignitrondev.auralis.domain.auth.AuthRepository
 import com.ignitrondev.auralis.domain.auth.AuthState
 import com.ignitrondev.auralis.domain.model.LibraryCollection
 import com.ignitrondev.auralis.domain.model.MusicAlbum
+import com.ignitrondev.auralis.domain.model.MusicPlaylist
 import com.ignitrondev.auralis.domain.model.MusicTrack
 import com.ignitrondev.auralis.domain.player.PlayerController
 import com.ignitrondev.auralis.domain.repository.CatalogException
@@ -35,6 +36,12 @@ sealed interface OrbitSource {
         val id: String,
         val title: String,
         val artist: String,
+        val artworkUri: String?,
+    ) : OrbitSource
+    data class Playlist(
+        val id: String,
+        val title: String,
+        val author: String?,
         val artworkUri: String?,
     ) : OrbitSource
     data class CustomSongs(
@@ -66,9 +73,11 @@ enum class OrbitCaptureStatus {
 
 data class OrbitAlbumPickerState(
     val savedAlbums: List<MusicAlbum> = emptyList(),
+    val savedPlaylists: List<MusicPlaylist> = emptyList(),
     val loadingSaved: Boolean = false,
     val query: String = "",
     val searchResults: List<MusicAlbum> = emptyList(),
+    val searchPlaylists: List<MusicPlaylist> = emptyList(),
     val suggestedSongs: List<OrbitCardSpec> = emptyList(),
     val searchSongs: List<OrbitCardSpec> = emptyList(),
     val selectedSongs: List<OrbitCardSpec> = emptyList(),
@@ -82,7 +91,6 @@ data class OrbitCameraUiState(
     val backgroundMode: OrbitBackgroundMode = OrbitBackgroundMode.Original,
     val playingArtworkUri: String? = null,
     val captureStatus: OrbitCaptureStatus = OrbitCaptureStatus.Idle,
-    val debugMaskOverlay: Boolean = false,
     val albumPicker: OrbitAlbumPickerState = OrbitAlbumPickerState(),
 ) {
     val cards: List<OrbitCardSpec>
@@ -92,11 +100,15 @@ data class OrbitCameraUiState(
         get() = when (val current = source) {
             OrbitSource.LikedSongs -> null
             is OrbitSource.Album -> current.title
+            is OrbitSource.Playlist -> current.title
             is OrbitSource.CustomSongs -> null
         }
 
     val featuredArtworkUri: String?
-        get() = playingArtworkUri ?: (source as? OrbitSource.Album)?.artworkUri ?: cards.firstOrNull()?.artworkUri
+        get() = playingArtworkUri
+            ?: (source as? OrbitSource.Album)?.artworkUri
+            ?: (source as? OrbitSource.Playlist)?.artworkUri
+            ?: cards.firstOrNull()?.artworkUri
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -113,7 +125,6 @@ class OrbitCameraViewModel @Inject constructor(
     private val lensFacing = MutableStateFlow(CameraSelector.LENS_FACING_FRONT)
     private val backgroundMode = MutableStateFlow(OrbitBackgroundMode.Original)
     private val captureStatus = MutableStateFlow(OrbitCaptureStatus.Idle)
-    private val debugMaskOverlay = MutableStateFlow(false)
     private val albumPickerState = MutableStateFlow(OrbitAlbumPickerState())
     private var searchJob: Job? = null
 
@@ -124,6 +135,10 @@ class OrbitCameraViewModel @Inject constructor(
                     is OrbitSource.CustomSongs -> flowOf(
                         if (source.tracks.isEmpty()) OrbitLikedSongsState.Empty else OrbitLikedSongsState.Ready(source.tracks),
                     )
+                    is OrbitSource.Playlist -> flow {
+                        emit(OrbitLikedSongsState.Loading)
+                        emit(loadPlaylistCards(source))
+                    }
                     is OrbitSource.Album -> flow {
                         emit(OrbitLikedSongsState.Loading)
                         emit(loadAlbumCards(source))
@@ -145,14 +160,12 @@ class OrbitCameraViewModel @Inject constructor(
         backgroundMode,
         captureStatus,
         player.state,
-        debugMaskOverlay,
-    ) { lens, mode, capture, playerState, debugMask ->
+    ) { lens, mode, capture, playerState ->
         ControlSnapshot(
             lensFacing = lens,
             backgroundMode = mode,
             captureStatus = capture,
             playingArtworkUri = playerState.currentTrack?.artworkUri,
-            debugMaskOverlay = debugMask,
         )
     }
 
@@ -165,17 +178,12 @@ class OrbitCameraViewModel @Inject constructor(
                 backgroundMode = controls.backgroundMode,
                 playingArtworkUri = controls.playingArtworkUri,
                 captureStatus = controls.captureStatus,
-                debugMaskOverlay = controls.debugMaskOverlay,
                 albumPicker = picker,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), OrbitCameraUiState())
 
     fun selectBackgroundMode(mode: OrbitBackgroundMode) {
         backgroundMode.value = mode
-    }
-
-    fun toggleDebugMaskOverlay() {
-        debugMaskOverlay.update { !it }
     }
 
     fun retry() = reloads.update { it + 1 }
@@ -190,6 +198,15 @@ class OrbitCameraViewModel @Inject constructor(
             title = album.title,
             artist = album.artistNames,
             artworkUri = album.artworkUri,
+        )
+    }
+
+    fun selectPlaylist(playlist: MusicPlaylist) {
+        selectedSource.value = OrbitSource.Playlist(
+            id = playlist.id,
+            title = playlist.title,
+            author = playlist.author,
+            artworkUri = playlist.artworkUri,
         )
     }
 
@@ -222,6 +239,7 @@ class OrbitCameraViewModel @Inject constructor(
         viewModelScope.launch {
             albumPickerState.update { it.copy(loadingSaved = true) }
             val combined = LinkedHashMap<String, MusicAlbum>()
+            val playlists = LinkedHashMap<String, MusicPlaylist>()
             val songs = LinkedHashMap<String, OrbitCardSpec>()
 
             val queueTracks = listOfNotNull(player.state.value.currentTrack) + player.state.value.queue
@@ -237,6 +255,15 @@ class OrbitCameraViewModel @Inject constructor(
                 }
                 for (track in likedTracks.take(30)) {
                     songs.putIfAbsent(track.id, track.toCardSpec())
+                }
+
+                val savedPlaylists = try {
+                    library.collection(LibraryCollection.PLAYLISTS).items.filterIsInstance<MusicPlaylist>()
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                for (playlist in savedPlaylists) {
+                    playlists.putIfAbsent(playlist.id, playlist)
                 }
 
                 val saved = try {
@@ -266,7 +293,7 @@ class OrbitCameraViewModel @Inject constructor(
                 combined.putIfAbsent(album.id, album)
             }
 
-            if (combined.isEmpty() || songs.isEmpty()) {
+            if (combined.isEmpty() || songs.isEmpty() || playlists.isEmpty()) {
                 val homeItems = try {
                     catalog.home().sections.flatMap { it.items }
                 } catch (_: Throwable) {
@@ -275,6 +302,11 @@ class OrbitCameraViewModel @Inject constructor(
                 val homeTracks = homeItems.filterIsInstance<MusicTrack>()
                 for (track in homeTracks.take(30)) {
                     songs.putIfAbsent(track.id, track.toCardSpec())
+                }
+                if (playlists.isEmpty()) {
+                    for (playlist in homeItems.filterIsInstance<MusicPlaylist>()) {
+                        playlists.putIfAbsent(playlist.id, playlist)
+                    }
                 }
                 if (combined.isEmpty()) {
                     val direct = homeItems.filterIsInstance<MusicAlbum>()
@@ -287,6 +319,7 @@ class OrbitCameraViewModel @Inject constructor(
             albumPickerState.update {
                 it.copy(
                     savedAlbums = combined.values.toList(),
+                    savedPlaylists = playlists.values.toList(),
                     suggestedSongs = songs.values.toList(),
                     loadingSaved = false,
                 )
@@ -299,13 +332,15 @@ class OrbitCameraViewModel @Inject constructor(
         searchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            albumPickerState.update { it.copy(searchResults = emptyList(), searchSongs = emptyList(), searching = false) }
+            albumPickerState.update {
+                it.copy(searchResults = emptyList(), searchPlaylists = emptyList(), searchSongs = emptyList(), searching = false)
+            }
             return
         }
         searchJob = viewModelScope.launch {
             albumPickerState.update { it.copy(searching = true) }
             delay(SEARCH_DEBOUNCE_MS)
-            val (foundAlbums, foundSongs) = try {
+            val result = try {
                 val search = catalog.search(trimmed)
                 val albums = LinkedHashMap<String, MusicAlbum>()
                 (search.topResult as? MusicAlbum)?.let { albums.putIfAbsent(it.id, it) }
@@ -316,19 +351,30 @@ class OrbitCameraViewModel @Inject constructor(
                     albums.putIfAbsent(album.id, album)
                 }
 
+                val playlists = LinkedHashMap<String, MusicPlaylist>()
+                (search.topResult as? MusicPlaylist)?.let { playlists.putIfAbsent(it.id, it) }
+                for (playlist in search.playlists) {
+                    playlists.putIfAbsent(playlist.id, playlist)
+                }
+
                 val songs = LinkedHashMap<String, OrbitCardSpec>()
                 (search.topResult as? MusicTrack)?.let { songs.putIfAbsent(it.id, it.toCardSpec()) }
                 for (track in search.tracks) {
                     songs.putIfAbsent(track.id, track.toCardSpec())
                 }
-                albums.values.toList() to songs.values.toList()
+                Triple(albums.values.toList(), playlists.values.toList(), songs.values.toList())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
-                emptyList<MusicAlbum>() to emptyList<OrbitCardSpec>()
+                Triple(emptyList(), emptyList(), emptyList())
             }
             albumPickerState.update {
-                it.copy(searchResults = foundAlbums, searchSongs = foundSongs, searching = false)
+                it.copy(
+                    searchResults = result.first,
+                    searchPlaylists = result.second,
+                    searchSongs = result.third,
+                    searching = false,
+                )
             }
         }
     }
@@ -377,6 +423,25 @@ class OrbitCameraViewModel @Inject constructor(
         } else {
             OrbitLikedSongsState.Error
         }
+    } catch (_: Throwable) {
+        OrbitLikedSongsState.Error
+    }
+
+    private suspend fun loadPlaylistCards(source: OrbitSource.Playlist): OrbitLikedSongsState = try {
+        val detail = catalog.playlist(source.id)
+        val fallbackArt = detail.playlist.artworkUri ?: source.artworkUri
+        val cards = detail.tracks
+            .distinctBy { it.id }
+            .take(MAX_ORBIT_CARDS)
+            .map { track ->
+                OrbitCardSpec(
+                    trackId = track.id,
+                    title = track.title,
+                    artist = track.artistNames.ifBlank { source.author.orEmpty() },
+                    artworkUri = track.artworkUri ?: fallbackArt,
+                )
+            }
+        if (cards.isEmpty()) OrbitLikedSongsState.Empty else OrbitLikedSongsState.Ready(cards)
     } catch (_: Throwable) {
         OrbitLikedSongsState.Error
     }
@@ -443,7 +508,6 @@ class OrbitCameraViewModel @Inject constructor(
         val backgroundMode: OrbitBackgroundMode,
         val captureStatus: OrbitCaptureStatus,
         val playingArtworkUri: String?,
-        val debugMaskOverlay: Boolean,
     )
 
     private companion object {

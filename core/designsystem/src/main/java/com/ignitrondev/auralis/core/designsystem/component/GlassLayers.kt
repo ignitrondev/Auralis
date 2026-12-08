@@ -30,6 +30,7 @@ internal val LocalGlassBackdrop = staticCompositionLocalOf<LayerBackdrop?> { nul
 @Composable
 fun GlassLayers(
     modifier: Modifier = Modifier,
+    transparentBackground: Boolean = false,
     overlay: @Composable BoxScope.() -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -39,8 +40,13 @@ fun GlassLayers(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
-                // Recorded with the content, so glass never samples a transparent ground.
-                .background(AuralisTheme.colors.background),
+                .then(
+                    if (transparentBackground) {
+                        Modifier
+                    } else {
+                        Modifier.background(AuralisTheme.colors.background)
+                    },
+                ),
         ) {
             content()
         }

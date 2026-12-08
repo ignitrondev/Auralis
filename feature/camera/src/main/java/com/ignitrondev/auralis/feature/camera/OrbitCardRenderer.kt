@@ -9,7 +9,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Rect
@@ -22,24 +21,12 @@ import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
 import com.ignitrondev.auralis.core.designsystem.theme.NeutralOrbitersColorScheme
 import com.ignitrondev.auralis.core.designsystem.theme.OrbitersColorScheme
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
-data class OrbitDebugOverlayInfo(
-    val subjectBounds: OrbitSubjectBounds?,
-    val ringGeometry: OrbitRingGeometry?,
-    val maskWidth: Int,
-    val maskHeight: Int,
-    val foregroundCoverage: Float,
-    val hasForegroundCutout: Boolean,
-    val backendLabel: String = MattingBackend.MlKit.label,
-    val inferenceTimeMs: Long = 0L,
-)
 
 class OrbitCardRenderer {
 
@@ -149,29 +136,6 @@ class OrbitCardRenderer {
         style = Paint.Style.STROKE
     }
 
-    private val debugMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-        colorFilter = PorterDuffColorFilter(Color.argb(135, 255, 48, 180), PorterDuff.Mode.SRC_IN)
-    }
-    private val debugBoundsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(235, 56, 255, 128)
-        style = Paint.Style.STROKE
-        strokeWidth = 3f
-    }
-    private val debugRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(220, 255, 224, 64)
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f
-    }
-    private val debugHudBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(190, 10, 12, 18)
-        style = Paint.Style.FILL
-    }
-    private val debugHudTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        typeface = Typeface.MONOSPACE
-    }
-    private val debugRect = RectF()
-
     fun drawOrbitScene(
         canvas: Canvas,
         cards: List<OrbitCardSpec>,
@@ -191,7 +155,6 @@ class OrbitCardRenderer {
         isLivePreview: Boolean = false,
         logoDrawable: Drawable? = null,
         sourceLabel: String? = null,
-        debugOverlay: OrbitDebugOverlayInfo? = null,
     ) {
         val effectiveMask = if (settings.subjectMaskingEnabled) subjectMask else null
         val effectiveCutout = if (settings.subjectMaskingEnabled) foregroundCutout else null
@@ -203,21 +166,31 @@ class OrbitCardRenderer {
 
         if (backgroundMode != OrbitBackgroundMode.Original) {
             if (isLivePreview && effectiveCutout == null) {
-                val bgLayer = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
-                drawStylizedBackground(
-                    canvas = canvas,
-                    mode = backgroundMode,
-                    scheme = adaptiveScheme,
-                    blurredPhoto = blurredBackground,
-                    artworkBackdrop = artworkBackdrop,
-                    photoFraming = photoFraming,
-                    isLiveOverlay = true,
-                )
                 if (effectiveMask != null && !effectiveMask.isRecycled) {
+                    val bgLayer = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
+                    drawStylizedBackground(
+                        canvas = canvas,
+                        mode = backgroundMode,
+                        scheme = adaptiveScheme,
+                        blurredPhoto = blurredBackground,
+                        artworkBackdrop = artworkBackdrop,
+                        photoFraming = photoFraming,
+                        isLiveOverlay = true,
+                    )
                     maskPaint.alpha = 255
                     drawCenterCropBitmap(canvas, effectiveMask, maskPaint, photoFraming)
+                    canvas.restoreToCount(bgLayer)
+                } else if (backgroundMode == OrbitBackgroundMode.Hybrid) {
+                    drawStylizedBackground(
+                        canvas = canvas,
+                        mode = OrbitBackgroundMode.Hybrid,
+                        scheme = adaptiveScheme,
+                        blurredPhoto = blurredBackground,
+                        artworkBackdrop = artworkBackdrop,
+                        photoFraming = photoFraming,
+                        isLiveOverlay = true,
+                    )
                 }
-                canvas.restoreToCount(bgLayer)
             } else if (!isLivePreview) {
                 drawStylizedBackground(
                     canvas = canvas,
@@ -365,10 +338,6 @@ class OrbitCardRenderer {
 
         if (logoDrawable != null && settings.watermarkEnabled) {
             drawOrbitersWatermark(canvas, logoDrawable, sourceLabel)
-        }
-
-        if (debugOverlay != null) {
-            drawDebugOverlay(canvas, effectiveMask, placements, debugOverlay, photoFraming)
         }
     }
 
@@ -589,122 +558,6 @@ class OrbitCardRenderer {
         ringCorePaint.strokeWidth = max(2.2f, minDim * if (isFront) 0.0046f else 0.0030f)
         ringCorePaint.color = scheme.glassHighlight.copy(alpha = coreAlpha).toArgb()
         canvas.drawPath(ringPath, ringCorePaint)
-    }
-
-    private fun drawDebugOverlay(
-        canvas: Canvas,
-        subjectMask: Bitmap?,
-        placements: List<OrbitCardPlacement>,
-        info: OrbitDebugOverlayInfo,
-        photoFraming: OrbitPhotoFraming = OrbitPhotoFraming(),
-    ) {
-        val w = canvas.width.toFloat()
-        val h = canvas.height.toFloat()
-        val minDim = min(w, h)
-        if (minDim <= 0f) return
-
-        if (subjectMask != null && !subjectMask.isRecycled) {
-            drawCenterCropBitmap(canvas, subjectMask, debugMaskPaint, photoFraming)
-        }
-
-        info.subjectBounds?.let { bounds ->
-            val left = (bounds.centerX - bounds.width * 0.5f) * w
-            val top = (bounds.centerY - bounds.height * 0.5f) * h
-            val right = (bounds.centerX + bounds.width * 0.5f) * w
-            val bottom = (bounds.centerY + bounds.height * 0.5f) * h
-            debugBoundsPaint.strokeWidth = max(2.5f, minDim * 0.0035f)
-            debugRect.set(left, top, right, bottom)
-            canvas.drawRect(debugRect, debugBoundsPaint)
-        }
-
-        info.ringGeometry?.let { ring ->
-            ringPath.reset()
-            val steps = 64
-            for (i in 0..steps) {
-                val angle = (2.0 * PI * i) / steps
-                val cosA = cos(angle).toFloat()
-                val sinA = sin(angle).toFloat()
-                val normalizedDepth = (sinA + 1f) * 0.5f
-                val x = ring.centerX + cosA * ring.radiusX
-                val y = ring.centerY + sinA * ring.radiusY - (1f - normalizedDepth) * ring.shoulderLift
-                if (i == 0) ringPath.moveTo(x, y) else ringPath.lineTo(x, y)
-            }
-            debugRingPaint.strokeWidth = max(2f, minDim * 0.003f)
-            canvas.drawPath(ringPath, debugRingPaint)
-
-            val crossSize = max(14f, minDim * 0.022f)
-            canvas.drawLine(ring.centerX - crossSize, ring.centerY, ring.centerX + crossSize, ring.centerY, debugRingPaint)
-            canvas.drawLine(ring.centerX, ring.centerY - crossSize, ring.centerX, ring.centerY + crossSize, debugRingPaint)
-            canvas.drawCircle(ring.centerX, ring.centerY, crossSize * 0.45f, debugRingPaint)
-        }
-
-        val badgeTextSize = (minDim * 0.022f).coerceIn(18f, 30f)
-        debugHudTextPaint.textSize = badgeTextSize
-        for (placement in placements) {
-            val label = String.format(Locale.US, "Z=%+.2f occ=%.2f", placement.depth, placement.occlusionWeight)
-            val textW = debugHudTextPaint.measureText(label)
-            val padX = badgeTextSize * 0.45f
-            val padY = badgeTextSize * 0.32f
-            val boxW = textW + padX * 2f
-            val boxH = badgeTextSize + padY * 2f
-            debugRect.set(
-                placement.centerX - boxW * 0.5f,
-                placement.centerY - boxH * 0.5f,
-                placement.centerX + boxW * 0.5f,
-                placement.centerY + boxH * 0.5f,
-            )
-            canvas.drawRoundRect(debugRect, boxH * 0.35f, boxH * 0.35f, debugHudBgPaint)
-            debugHudTextPaint.color = if (placement.isBehindSubject) {
-                Color.rgb(255, 140, 210)
-            } else {
-                Color.rgb(90, 240, 255)
-            }
-            canvas.drawText(label, debugRect.left + padX, debugRect.bottom - padY - badgeTextSize * 0.14f, debugHudTextPaint)
-        }
-
-        val hudLines = buildList {
-            val timingSuffix = if (info.inferenceTimeMs > 0L) " ${info.inferenceTimeMs}ms" else ""
-            add("ENG: ${info.backendLabel}$timingSuffix")
-            if (info.maskWidth > 0 && info.maskHeight > 0) {
-                val pct = (info.foregroundCoverage * 100f).roundToInt()
-                add("MASK: ${info.maskWidth}x${info.maskHeight} ($pct% fg)")
-            } else {
-                add("MASK: NONE")
-            }
-            val cutoutLabel = if (info.hasForegroundCutout) "ON" else "LIVE-DST_OUT"
-            add("VIEW: ${canvas.width}x${canvas.height} | $cutoutLabel")
-            val b = info.subjectBounds
-            if (b != null) {
-                add(String.format(Locale.US, "SUBJ: (%.2f,%.2f) %.2fx%.2f", b.centerX, b.centerY, b.width, b.height))
-            } else {
-                add("SUBJ: FALLBACK")
-            }
-            val r = info.ringGeometry
-            if (r != null) {
-                add("RING: (${r.centerX.roundToInt()},${r.centerY.roundToInt()}) rx=${r.radiusX.roundToInt()} ry=${r.radiusY.roundToInt()}")
-            }
-        }
-
-        val hudSize = (minDim * 0.024f).coerceIn(20f, 34f)
-        debugHudTextPaint.textSize = hudSize
-        debugHudTextPaint.color = Color.WHITE
-        val lineHeight = hudSize * 1.32f
-        val maxLineW = hudLines.maxOf { debugHudTextPaint.measureText(it) }
-        val hudPad = hudSize * 0.65f
-        val hudLeft = minDim * 0.04f
-        val hudTop = h * 0.14f
-        debugRect.set(
-            hudLeft,
-            hudTop,
-            hudLeft + maxLineW + hudPad * 2f,
-            hudTop + lineHeight * hudLines.size + hudPad * 1.4f,
-        )
-        canvas.drawRoundRect(debugRect, hudSize * 0.45f, hudSize * 0.45f, debugHudBgPaint)
-        var textY = hudTop + hudPad + hudSize * 0.85f
-        for (line in hudLines) {
-            canvas.drawText(line, hudLeft + hudPad, textY, debugHudTextPaint)
-            textY += lineHeight
-        }
     }
 
     private fun drawCenterCropBitmap(
