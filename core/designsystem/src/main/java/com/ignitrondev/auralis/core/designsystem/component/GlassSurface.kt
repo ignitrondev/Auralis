@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,18 +56,30 @@ fun GlassSurface(
     val useFloatingBorder = style == GlassStyle.Floating || style == GlassStyle.Clear || style == GlassStyle.Thick || style == GlassStyle.Adaptive
 
     val material = when {
-        nested -> Modifier
-            .clip(shape)
-            .background(colors.selection)
-        appearance.reducedTransparency -> Modifier
-            .clip(shape)
-            .background(colors.surfaceSolid)
+        nested -> {
+            val nestedTint = remember(colors, adaptive) {
+                adaptive.dominant.copy(alpha = 0.24f).compositeOver(colors.surfaceGlassFallback.copy(alpha = 0.65f))
+            }
+            Modifier
+                .clip(shape)
+                .background(nestedTint)
+        }
+        appearance.reducedTransparency -> {
+            val solidTint = remember(colors, adaptive) {
+                adaptive.muted.copy(alpha = 0.45f).compositeOver(colors.surfaceSolid)
+            }
+            Modifier
+                .clip(shape)
+                .background(solidTint)
+        }
         backdrop != null -> {
             val intensity = appearance.glassIntensity.coerceIn(0.4f, 1.3f)
             val tint = remember(colors, adaptive, style, intensity) {
                 glassTint(colors, adaptive, style, intensity)
             }
-            val shadow = remember(colors) { Shadow(color = colors.shadow) }
+            val shadow = remember(colors, adaptive) {
+                Shadow(color = adaptive.background.copy(alpha = 0.55f).compositeOver(colors.shadow))
+            }
             val highlight = remember(colors, adaptive, style) {
                 glassHighlight(colors, adaptive, style)
             }
@@ -92,11 +105,12 @@ fun GlassSurface(
         }
         else -> {
             val fallbackTint = remember(colors, adaptive, style) {
-                if (style == GlassStyle.Adaptive || style == GlassStyle.Thick || style == GlassStyle.Thin) {
-                    adaptive.glassTint.copy(alpha = 0.22f).compositeOver(colors.surfaceGlassFallback)
-                } else {
-                    colors.surfaceGlassFallback
+                val alpha = when (style) {
+                    GlassStyle.Thin, GlassStyle.Clear -> 0.22f
+                    GlassStyle.Frosted -> 0.34f
+                    else -> 0.28f
                 }
+                adaptive.dominant.copy(alpha = alpha).compositeOver(colors.surfaceGlassFallback)
             }
             Modifier
                 .clip(shape)
@@ -104,14 +118,33 @@ fun GlassSurface(
         }
     }
 
-    val borderColor = when {
-        useFloatingBorder && backdrop != null && !nested && !appearance.reducedTransparency ->
-            if (style == GlassStyle.Adaptive || style == GlassStyle.Thick) {
-                adaptive.glassHighlight.copy(alpha = 0.36f)
-            } else {
-                colors.borderGlassFloating
-            }
-        else -> colors.borderSubtle
+    val borderBrush = remember(colors, adaptive, style, nested, appearance.reducedTransparency) {
+        when {
+            appearance.reducedTransparency -> Brush.linearGradient(
+                listOf(adaptive.glassHighlight.copy(alpha = 0.22f), colors.borderSubtle),
+            )
+            nested -> Brush.linearGradient(
+                colors = listOf(
+                    adaptive.glassHighlight.copy(alpha = 0.34f),
+                    adaptive.vibrant.copy(alpha = 0.16f),
+                    adaptive.glassHighlight.copy(alpha = 0.22f),
+                ),
+            )
+            useFloatingBorder -> Brush.linearGradient(
+                colors = listOf(
+                    adaptive.glassHighlight.copy(alpha = 0.58f),
+                    adaptive.vibrant.copy(alpha = 0.26f),
+                    adaptive.glassHighlight.copy(alpha = 0.36f),
+                ),
+            )
+            else -> Brush.linearGradient(
+                colors = listOf(
+                    adaptive.glassHighlight.copy(alpha = 0.38f),
+                    adaptive.dominant.copy(alpha = 0.22f),
+                    adaptive.glassHighlight.copy(alpha = 0.24f),
+                ),
+            )
+        }
     }
 
     Box(
@@ -119,7 +152,7 @@ fun GlassSurface(
             .then(material)
             .border(
                 width = 1.dp,
-                color = borderColor,
+                brush = borderBrush,
                 shape = shape,
             ),
     ) {
@@ -164,20 +197,25 @@ private fun glassTint(
     intensity: Float,
 ): Color {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-        return colors.surfaceGlassFallback
+        return adaptive.dominant.copy(alpha = 0.26f).compositeOver(colors.surfaceGlassFallback)
     }
+    val baseDark = adaptive.background.copy(alpha = 0.44f)
     return when (style) {
-        GlassStyle.Clear -> colors.surfaceGlassFloating.copy(alpha = (0.16f * intensity).coerceIn(0.08f, 0.32f))
-            .compositeOver(colors.scrimGlassFloating.copy(alpha = 0.22f))
-        GlassStyle.Thin -> adaptive.glassTint.copy(alpha = (0.12f * intensity).coerceIn(0.06f, 0.24f))
-            .compositeOver(colors.scrimGlassFloating.copy(alpha = 0.26f))
-        GlassStyle.Thick -> adaptive.glassTint.copy(alpha = (0.18f * intensity).coerceIn(0.08f, 0.30f))
-            .compositeOver(colors.surfaceGlassFloating.compositeOver(colors.scrimGlassFloating))
-        GlassStyle.Adaptive -> adaptive.glassTint.copy(alpha = (0.24f * intensity).coerceIn(0.10f, 0.36f))
-            .compositeOver(colors.scrim.copy(alpha = 0.40f))
-        GlassStyle.Frosted -> colors.surfaceGlass.compositeOver(colors.scrim.copy(alpha = 0.64f))
-        GlassStyle.Floating -> colors.surfaceGlassFloating.compositeOver(colors.scrimGlassFloating)
-        GlassStyle.Standard -> colors.surfaceGlass.compositeOver(colors.scrim)
+        GlassStyle.Clear -> adaptive.vibrant.copy(alpha = (0.14f * intensity).coerceIn(0.06f, 0.24f))
+            .compositeOver(adaptive.background.copy(alpha = 0.28f))
+        GlassStyle.Thin -> adaptive.dominant.copy(alpha = (0.20f * intensity).coerceIn(0.10f, 0.32f))
+            .compositeOver(adaptive.background.copy(alpha = 0.34f))
+        GlassStyle.Thick -> adaptive.dominant.copy(alpha = (0.26f * intensity).coerceIn(0.14f, 0.38f))
+            .compositeOver(baseDark)
+        GlassStyle.Adaptive -> adaptive.dominant.copy(alpha = (0.28f * intensity).coerceIn(0.14f, 0.40f))
+            .compositeOver(adaptive.vibrant.copy(alpha = (0.10f * intensity).coerceIn(0.04f, 0.18f)))
+            .compositeOver(baseDark)
+        GlassStyle.Frosted -> adaptive.muted.copy(alpha = (0.40f * intensity).coerceIn(0.22f, 0.56f))
+            .compositeOver(adaptive.background.copy(alpha = 0.62f))
+        GlassStyle.Floating -> adaptive.dominant.copy(alpha = (0.24f * intensity).coerceIn(0.12f, 0.36f))
+            .compositeOver(adaptive.background.copy(alpha = 0.38f))
+        GlassStyle.Standard -> adaptive.dominant.copy(alpha = (0.22f * intensity).coerceIn(0.12f, 0.34f))
+            .compositeOver(baseDark)
     }
 }
 
@@ -186,18 +224,16 @@ private fun glassHighlight(
     adaptive: OrbitersColorScheme,
     style: GlassStyle,
 ): Highlight = when (style) {
-    GlassStyle.Floating, GlassStyle.Clear -> edgeLightHighlight(colors.edgeLight)
-    GlassStyle.Thick, GlassStyle.Adaptive -> edgeLightHighlight(adaptive.glassHighlight)
-    GlassStyle.Thin -> Highlight(
+    GlassStyle.Floating, GlassStyle.Clear, GlassStyle.Thick, GlassStyle.Adaptive -> edgeLightHighlight(adaptive.glassHighlight)
+    GlassStyle.Thin, GlassStyle.Standard, GlassStyle.Frosted -> Highlight(
         width = 1.dp,
-        alpha = 0.45f,
+        alpha = 0.48f,
         style = HighlightStyle.Default(
             color = adaptive.glassHighlight.copy(alpha = 1f),
             angle = EdgeLightAngle,
             falloff = EdgeLightFalloff,
         ),
     )
-    GlassStyle.Frosted, GlassStyle.Standard -> FlatRim
 }
 
 private fun edgeLightHighlight(edgeColor: Color) = Highlight(
@@ -229,18 +265,35 @@ internal fun GlassIndicator(
     val adaptive = AuralisTheme.adaptive
     val appearance = AuralisTheme.appearance
     val backdrop = LocalGlassBackdrop.current
+    val indicatorGlow = remember(adaptive) {
+        Brush.linearGradient(
+            colors = listOf(
+                adaptive.vibrant.copy(alpha = 0.52f),
+                adaptive.dominant.copy(alpha = 0.38f),
+            ),
+        )
+    }
+    val indicatorRim = remember(adaptive) {
+        Brush.linearGradient(
+            colors = listOf(
+                adaptive.glassHighlight.copy(alpha = 0.72f),
+                adaptive.vibrant.copy(alpha = 0.28f),
+            ),
+        )
+    }
     if (backdrop == null || appearance.reducedTransparency) {
         Box(
             modifier
                 .graphicsLayer { this.alpha = alpha() }
                 .clip(shape)
-                .background(adaptive.glassTint.copy(alpha = 0.28f).compositeOver(colors.selection)),
+                .background(indicatorGlow)
+                .border(1.dp, indicatorRim, shape),
         )
         return
     }
     val indicatorHighlight = remember(adaptive) { edgeLightHighlight(adaptive.glassHighlight) }
     val indicatorTint = remember(colors, adaptive) {
-        adaptive.glassTint.copy(alpha = 0.24f).compositeOver(colors.selection)
+        adaptive.vibrant.copy(alpha = 0.34f).compositeOver(colors.selection)
     }
     Box(
         modifier
@@ -258,7 +311,8 @@ internal fun GlassIndicator(
                 shadow = null,
                 layerBlock = { this.alpha = alpha() },
                 onDrawSurface = { drawRect(indicatorTint) },
-            ),
+            )
+            .border(1.dp, indicatorRim, shape),
     )
 }
 

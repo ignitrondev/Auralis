@@ -4,6 +4,7 @@
 package com.ignitrondev.auralis.core.designsystem.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -78,7 +79,7 @@ fun GlassMiniPlayer(
             .height(MiniPlayerHeight)
             .pressScale(interactionSource),
         shape = AuralisTheme.shapes.capsule,
-        style = GlassStyle.Thick,
+        style = GlassStyle.Adaptive,
     ) {
         Row(
             modifier = Modifier
@@ -87,7 +88,7 @@ fun GlassMiniPlayer(
                     if (onClick != null) {
                         Modifier.clickable(
                             interactionSource = interactionSource,
-                            indication = ripple(color = colors.contentPrimary),
+                            indication = ripple(color = AuralisTheme.adaptive.glassHighlight),
                             role = Role.Button,
                             onClickLabel = openLabel,
                             onClick = onClick,
@@ -131,6 +132,7 @@ fun GlassMiniPlayer(
                 contentDescription = stringResource(
                     if (isPlaying) R.string.core_designsystem_pause else R.string.core_designsystem_play,
                 ),
+                highlighted = isPlaying,
                 onClick = onPlayPauseClick,
             )
             if (onNextClick != null) {
@@ -149,16 +151,34 @@ private fun MiniPlayerControl(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
+    highlighted: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val adaptive = AuralisTheme.adaptive
     Box(
         modifier = Modifier
             .size(ControlSize)
             .pressScale(interactionSource)
             .clip(CircleShape)
+            .then(
+                if (highlighted) {
+                    Modifier
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    adaptive.vibrant.copy(alpha = 0.45f),
+                                    adaptive.dominant.copy(alpha = 0.30f),
+                                ),
+                            ),
+                        )
+                        .border(1.dp, adaptive.glassHighlight.copy(alpha = 0.58f), CircleShape)
+                } else {
+                    Modifier
+                },
+            )
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(color = AuralisTheme.colors.contentPrimary),
+                indication = ripple(color = adaptive.glassHighlight),
                 role = Role.Button,
                 onClick = onClick,
             ),
@@ -199,13 +219,19 @@ private fun Modifier.progressLine(progress: () -> Float): Modifier {
     }
 }
 
-/** Neutral gradient shown when a track has no artwork. Never a colored placeholder. */
 @Composable
 fun ArtworkFallback(modifier: Modifier = Modifier) {
-    val colors = AuralisTheme.colors
+    val adaptive = AuralisTheme.adaptive
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(colors.artworkFallbackTop, colors.artworkFallbackBottom))),
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        adaptive.dominant.copy(alpha = 0.55f),
+                        adaptive.background,
+                    ),
+                ),
+            ),
     )
 }

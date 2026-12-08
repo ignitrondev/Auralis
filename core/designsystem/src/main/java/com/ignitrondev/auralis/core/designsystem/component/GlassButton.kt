@@ -42,18 +42,20 @@ fun GlassButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val colors = AuralisTheme.colors
+    val adaptive = AuralisTheme.adaptive
     val contentColor = if (enabled) colors.contentPrimary else colors.contentDisabled
     GlassSurface(
         modifier = modifier
             .defaultMinSize(minHeight = ControlHeight)
             .pressScale(interactionSource),
         shape = AuralisTheme.shapes.capsule,
+        style = GlassStyle.Adaptive,
     ) {
         Row(
             modifier = Modifier
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = ripple(color = colors.contentPrimary),
+                    indication = ripple(color = adaptive.glassHighlight),
                     enabled = enabled,
                     role = Role.Button,
                     onClick = onClick,
@@ -93,11 +95,12 @@ fun GlassIconButton(
     enabled: Boolean = true,
     selected: Boolean = false,
     size: Dp = ControlHeight,
-    style: GlassStyle = GlassStyle.Standard,
+    style: GlassStyle = GlassStyle.Adaptive,
     content: (@Composable () -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val colors = AuralisTheme.colors
+    val adaptive = AuralisTheme.adaptive
     GlassSurface(
         modifier = modifier
             .size(size)
@@ -108,10 +111,16 @@ fun GlassIconButton(
         Box(
             modifier = Modifier
                 .size(size)
-                .then(if (selected) Modifier.background(colors.selection, AuralisTheme.shapes.capsule) else Modifier)
+                .then(
+                    if (selected) {
+                        Modifier.background(adaptive.vibrant.copy(alpha = 0.34f), AuralisTheme.shapes.capsule)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = ripple(color = colors.contentPrimary),
+                    indication = ripple(color = adaptive.glassHighlight),
                     enabled = enabled,
                     role = Role.Button,
                     onClick = onClick,

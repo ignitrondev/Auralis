@@ -31,4 +31,16 @@
     <string name="feature_player_output_headphones">Headphones</string>
     <string name="feature_player_output_bluetooth">Bluetooth</string>
     <string name="feature_player_output_usb">USB audio</string>
+    <string name="feature_player_tab_song">Song</string>
+    <string name="feature_player_tab_lyrics">Lyrics</string>
+    <string name="feature_player_queue">Play Queue</string>
+    <string name="feature_player_queue_playing_now">Playing Now</string>
+    <string name="feature_player_queue_up_next">Up Next · %1$d</string>
+    <string name="feature_player_equalizer">Equalizer</string>
+    <string name="feature_player_eq_custom">Custom</string>
+    <string name="feature_player_eq_bass_boost">Bass Boost</string>
+    <string name="feature_player_eq_vocal">Vocal</string>
+    <string name="feature_player_eq_clear">Clear</string>
+    <string name="feature_player_eq_flat">Flat</string>
+    <string name="feature_player_eq_preamp">Preamp</string>
 </resources>

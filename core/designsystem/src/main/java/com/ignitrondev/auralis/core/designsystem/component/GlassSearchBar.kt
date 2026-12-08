@@ -46,10 +46,11 @@ fun GlassSearchBar(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
     iconModifier: Modifier = Modifier,
-    style: GlassStyle = GlassStyle.Standard,
+    style: GlassStyle = GlassStyle.Adaptive,
     onClose: (() -> Unit)? = null,
 ) {
     val colors = AuralisTheme.colors
+    val adaptive = AuralisTheme.adaptive
     val spacing = AuralisTheme.spacing
     GlassSurface(
         modifier = modifier
@@ -61,7 +62,6 @@ fun GlassSearchBar(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                // The whole capsule is the touch target, not just the line of text.
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -73,7 +73,7 @@ fun GlassSearchBar(
             Icon(
                 imageVector = AuralisIcons.Search,
                 contentDescription = null,
-                tint = colors.contentSecondary,
+                tint = adaptive.glassHighlight,
                 modifier = iconModifier.size(24.dp),
             )
             Box(

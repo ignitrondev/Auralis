@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,9 +43,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ignitrondev.auralis.core.designsystem.component.GlassChip
 import com.ignitrondev.auralis.core.designsystem.component.GlassLayers
 import com.ignitrondev.auralis.core.designsystem.component.GlassSearchBar
 import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
+import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.component.LocalBottomChromePadding
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisTheme
@@ -181,35 +184,59 @@ private fun RecentSearches(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = topPadding, bottom = LocalBottomChromePadding.current + spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         item { SectionTitle(stringResource(R.string.feature_search_recent)) }
         items(recent, key = { it }) { query ->
-            Row(
+            GlassSurface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSearch(query) }
-                    .padding(start = spacing.screenGutter, end = spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = spacing.screenGutter),
+                shape = AuralisTheme.shapes.large,
+                style = GlassStyle.Thin,
             ) {
-                Text(
-                    text = query,
-                    style = AuralisTheme.typography.body,
-                    color = AuralisTheme.colors.contentPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { onRemove(query) }) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSearch(query) }
+                        .padding(start = spacing.md, end = spacing.xs, top = spacing.xs, bottom = spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                ) {
                     Icon(
-                        imageVector = AuralisIcons.Close,
-                        contentDescription = stringResource(R.string.feature_search_remove_recent, query),
-                        tint = AuralisTheme.colors.contentTertiary,
-                        modifier = Modifier.size(20.dp),
+                        imageVector = AuralisIcons.Search,
+                        contentDescription = null,
+                        tint = AuralisTheme.colors.contentSecondary,
+                        modifier = Modifier.size(18.dp),
                     )
+                    Text(
+                        text = query,
+                        style = AuralisTheme.typography.body,
+                        color = AuralisTheme.colors.contentPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { onRemove(query) }) {
+                        Icon(
+                            imageVector = AuralisIcons.Close,
+                            contentDescription = stringResource(R.string.feature_search_remove_recent, query),
+                            tint = AuralisTheme.colors.contentTertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private enum class SearchFilter {
+    All,
+    Songs,
+    Artists,
+    Albums,
+    Playlists,
 }
 
 @Composable
@@ -224,17 +251,51 @@ private fun Results(
     val artists = stringResource(R.string.feature_search_artists)
     val playlists = stringResource(R.string.feature_search_playlists)
     val top = stringResource(R.string.feature_search_top_result)
+    var filter by rememberSaveable { mutableStateOf(SearchFilter.All) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = topPadding, bottom = LocalBottomChromePadding.current + spacing.lg),
     ) {
-        results.topResult?.let { best ->
-            group(top, "top", listOf(best), actions, results)
+        item(key = "filter-chips") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = spacing.screenGutter),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                modifier = Modifier.padding(bottom = spacing.sm),
+            ) {
+                items(SearchFilter.entries) { entry ->
+                    val label = when (entry) {
+                        SearchFilter.All -> top
+                        SearchFilter.Songs -> songs
+                        SearchFilter.Artists -> artists
+                        SearchFilter.Albums -> albums
+                        SearchFilter.Playlists -> playlists
+                    }
+                    GlassChip(
+                        label = label,
+                        selected = filter == entry,
+                        onClick = { filter = entry },
+                    )
+                }
+            }
         }
-        group(songs, "songs", results.tracks, actions, results)
-        group(artists, "artists", results.artists, actions, results)
-        group(albums, "albums", results.albums, actions, results)
-        group(playlists, "playlists", results.playlists, actions, results)
+        if (filter == SearchFilter.All) {
+            results.topResult?.let { best ->
+                group(top, "top", listOf(best), actions, results)
+            }
+        }
+        if (filter == SearchFilter.All || filter == SearchFilter.Songs) {
+            group(songs, "songs", results.tracks, actions, results)
+        }
+        if (filter == SearchFilter.All || filter == SearchFilter.Artists) {
+            group(artists, "artists", results.artists, actions, results)
+        }
+        if (filter == SearchFilter.All || filter == SearchFilter.Albums) {
+            group(albums, "albums", results.albums, actions, results)
+        }
+        if (filter == SearchFilter.All || filter == SearchFilter.Playlists) {
+            group(playlists, "playlists", results.playlists, actions, results)
+        }
     }
 }
 

@@ -51,4 +51,9 @@
     <string name="feature_settings_reduced_transparency_subtitle">Use solid surfaces for higher contrast</string>
     <string name="feature_settings_reduced_motion">Reduced motion</string>
     <string name="feature_settings_reduced_motion_subtitle">Minimize animations and color transitions</string>
+    <string name="feature_settings_account_subtitle">YouTube Music sign-in &amp; profile</string>
+    <string name="feature_settings_appearance_subtitle">Themes, blur, glass, accents</string>
+    <string name="feature_settings_updates_subtitle">Version check, release notes, APK install</string>
+    <string name="feature_settings_about">About</string>
+    <string name="feature_settings_about_subtitle">Version, privacy &amp; credits</string>
 </resources>

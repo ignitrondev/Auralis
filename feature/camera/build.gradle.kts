@@ -12,5 +12,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.mlkit.segmentation.selfie)
+    implementation(libs.litert)
+    implementation(libs.litert.gpu)
     implementation(libs.coil.compose)
 }

@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +43,7 @@ fun GlassSlider(
     contentDescription: String? = null,
 ) {
     val colors = AuralisTheme.colors
+    val adaptive = AuralisTheme.adaptive
     var dragging by remember { mutableStateOf(false) }
     val thumbScale by animateFloatAsState(if (dragging) 1.4f else 1f, AuralisTheme.motion.press(), label = "thumb")
     val clamped = value.coerceIn(0f, 1f)
@@ -88,18 +91,35 @@ fun GlassSlider(
         val y = size.height / 2f
         val start = radius
         val width = size.width - 2 * radius
+        val activeWidth = (width * clamped).coerceAtLeast(0f)
+        val thumbCenter = Offset(start + activeWidth, y)
         drawRoundRect(
             color = colors.borderStrong,
             topLeft = Offset(start, y - track / 2),
             size = Size(width, track),
             cornerRadius = CornerRadius(track / 2),
         )
-        drawRoundRect(
-            color = colors.contentPrimary,
-            topLeft = Offset(start, y - track / 2),
-            size = Size(width * clamped, track),
-            cornerRadius = CornerRadius(track / 2),
+        if (activeWidth > 0f) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(adaptive.dominant, adaptive.vibrant, adaptive.glassHighlight),
+                    startX = start,
+                    endX = start + activeWidth.coerceAtLeast(1f),
+                ),
+                topLeft = Offset(start, y - track / 2),
+                size = Size(activeWidth, track),
+                cornerRadius = CornerRadius(track / 2),
+            )
+        }
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(adaptive.vibrant.copy(alpha = 0.55f), Color.Transparent),
+                center = thumbCenter,
+                radius = radius * thumbScale * 2.3f,
+            ),
+            radius = radius * thumbScale * 2.3f,
+            center = thumbCenter,
         )
-        drawCircle(colors.contentPrimary, radius * thumbScale, Offset(start + width * clamped, y))
+        drawCircle(colors.contentPrimary, radius * thumbScale, thumbCenter)
     }
 }

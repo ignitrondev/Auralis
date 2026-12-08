@@ -184,6 +184,8 @@ class NowPlayingViewModel @Inject constructor(
 
     fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
+    fun skipTo(queueIndex: Int) = player.skipTo(queueIndex)
+
     fun toggleShuffle() = player.setShuffle(!state.value.shuffleEnabled)
 
     /** Off, then all, then one, then off again. */

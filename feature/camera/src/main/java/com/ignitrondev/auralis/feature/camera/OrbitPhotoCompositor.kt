@@ -43,9 +43,12 @@ object OrbitPhotoCompositor {
         return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
     }
 
-    fun createBlurredBackdrop(photo: Bitmap): Bitmap {
+    fun createBlurredBackdrop(photo: Bitmap, blurAmount: Float = 0.65f): Bitmap {
+        val clamped = blurAmount.coerceIn(0f, 1f)
+        if (clamped <= 0.02f) return photo
         val maxDim = max(photo.width, photo.height).coerceAtLeast(1)
-        val tinyScale = (48f / maxDim).coerceAtMost(1f)
+        val targetDim = 220f - clamped * 188f
+        val tinyScale = (targetDim / maxDim).coerceAtMost(1f)
         val tinyW = (photo.width * tinyScale).roundToInt().coerceAtLeast(12)
         val tinyH = (photo.height * tinyScale).roundToInt().coerceAtLeast(12)
         val step1 = Bitmap.createScaledBitmap(photo, tinyW, tinyH, true)
@@ -84,34 +87,50 @@ object OrbitPhotoCompositor {
         backgroundMode: OrbitBackgroundMode = OrbitBackgroundMode.Original,
         adaptiveScheme: OrbitersColorScheme = NeutralOrbitersColorScheme,
         artworkBackdrop: Bitmap? = null,
+        settings: OrbitStudioSettings = OrbitStudioSettings(),
         logoDrawable: Drawable? = null,
         sourceLabel: String? = null,
     ): Bitmap {
         val output = photo.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(output)
+        val visibleCards = cards.take(settings.cardCount)
+        val ringGeometry = OrbitLayoutEngine.computeRingGeometry(
+            viewportWidth = output.width.toFloat(),
+            viewportHeight = output.height.toFloat(),
+            subjectBounds = subjectBounds,
+            settings = settings,
+        )
         val placements = OrbitLayoutEngine.computePlacements(
-            count = cards.size,
+            count = visibleCards.size,
             phaseRadians = phaseRadians,
             viewportWidth = output.width.toFloat(),
             viewportHeight = output.height.toFloat(),
             subjectBounds = subjectBounds,
+            settings = settings,
         )
-        val cutout = foregroundCutout ?: createForegroundCutout(photo, subjectMask)
-        val blur = blurredBackdrop ?: createBlurredBackdrop(photo)
+        val cutout = if (settings.subjectMaskingEnabled) {
+            foregroundCutout ?: createForegroundCutout(photo, subjectMask)
+        } else {
+            null
+        }
+        val blur = blurredBackdrop ?: createBlurredBackdrop(photo, settings.backgroundBlur)
         OrbitCardRenderer().drawOrbitScene(
             canvas = canvas,
-            cards = cards,
+            cards = visibleCards,
             artworks = artworks,
             placements = placements,
-            subjectMask = subjectMask,
+            subjectMask = if (settings.subjectMaskingEnabled) subjectMask else null,
+            sourcePhoto = null,
             foregroundCutout = cutout,
             blurredBackground = blur,
             blurredForeground = blur,
             backgroundMode = backgroundMode,
             adaptiveScheme = adaptiveScheme,
             artworkBackdrop = artworkBackdrop,
+            ringGeometry = ringGeometry,
+            settings = settings,
             isLivePreview = false,
-            logoDrawable = logoDrawable,
+            logoDrawable = if (settings.watermarkEnabled) logoDrawable else null,
             sourceLabel = sourceLabel,
         )
         return output

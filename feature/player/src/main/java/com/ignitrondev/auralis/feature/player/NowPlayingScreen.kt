@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -83,6 +84,7 @@ import com.ignitrondev.auralis.core.designsystem.component.Artwork
 import com.ignitrondev.auralis.core.designsystem.component.GlassButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassLayers
+import com.ignitrondev.auralis.core.designsystem.component.GlassSegmentedControl
 import com.ignitrondev.auralis.core.designsystem.component.GlassSlider
 import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
@@ -153,6 +155,24 @@ fun NowPlayingScreen(
     }
 
     var sharing by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
+    if (showQueue) {
+        PlayQueueSheet(
+            state = state,
+            onSkipTo = { idx ->
+                viewModel.skipTo(idx)
+                showQueue = false
+            },
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onToggleShuffle = viewModel::toggleShuffle,
+            onCycleRepeat = viewModel::cycleRepeat,
+            onDismiss = { showQueue = false },
+        )
+    }
+    if (showEqualizer) {
+        EqualizerSheet(onDismiss = { showEqualizer = false })
+    }
     if (sharing) {
         val kind = stringResource(if (track.isVideo) ShareR.string.core_share_kind_video else ShareR.string.core_share_kind_song)
         ShareSheet(
@@ -228,6 +248,8 @@ fun NowPlayingScreen(
                     if (showLyricsHeader) {
                         LyricsHeader(
                             track = track,
+                            expanded = expanded,
+                            onToggleMode = { expanded = it },
                             onClose = { expanded = false },
                             modifier = Modifier.graphicsLayer { alpha = expand() },
                         )
@@ -306,7 +328,17 @@ fun NowPlayingScreen(
                             .padding(bottom = spacing.lg)
                             .onSizeChanged { panelHeightPx = it.height },
                     ) {
-                        PlayerPanel(track = track, state = state, like = like, expanded = expanded, viewModel = viewModel)
+                        PlayerPanel(
+                            track = track,
+                            state = state,
+                            like = like,
+                            expanded = expanded,
+                            hasLyrics = lyrics != null,
+                            onOpenLyrics = { if (lyrics != null) expanded = !expanded },
+                            onOpenEqualizer = { showEqualizer = true },
+                            onOpenQueue = { showQueue = true },
+                            viewModel = viewModel,
+                        )
                     }
                 }
             }
@@ -579,67 +611,65 @@ private fun TopBar(
     }
 }
 
-/** What is playing, and the way back, over the full-screen lyrics. */
 @Composable
-private fun LyricsHeader(track: MusicTrack, onClose: () -> Unit, modifier: Modifier = Modifier) {
+private fun LyricsHeader(
+    track: MusicTrack,
+    expanded: Boolean,
+    onToggleMode: (Boolean) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val spacing = AuralisTheme.spacing
+    val songLabel = stringResource(R.string.feature_player_tab_song)
+    val lyricsLabel = stringResource(R.string.feature_player_tab_lyrics)
     Row(
         modifier = modifier.fillMaxSize(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-        Artwork(uri = track.artworkUri, contentDescription = null, shape = AuralisTheme.shapes.small, modifier = Modifier.size(HeaderCoverSize))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                style = AuralisTheme.typography.itemTitle,
-                color = AuralisTheme.colors.contentPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = track.artistNames,
-                style = AuralisTheme.typography.itemSubtitle,
-                color = AuralisTheme.colors.contentSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
         GlassIconButton(
-            icon = AuralisIcons.Shrink,
+            icon = AuralisIcons.Back,
             contentDescription = stringResource(R.string.feature_player_close_lyrics),
             onClick = onClose,
+            style = GlassStyle.Floating,
         )
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            GlassSegmentedControl(
+                options = listOf(false, true),
+                selected = expanded,
+                labelOf = { isLyrics -> if (isLyrics) lyricsLabel else songLabel },
+                onSelect = onToggleMode,
+            )
+        }
+        Artwork(uri = track.artworkUri, contentDescription = null, shape = AuralisTheme.shapes.small, modifier = Modifier.size(HeaderCoverSize))
     }
 }
 
-/**
- * The player: title, artist, progress and controls on one glass panel, with no cover thumbnail
- * (the cover is the screen's background). With the lyrics full screen it folds down to the
- * progress and previous, play and next.
- */
 @Composable
 private fun PlayerPanel(
     track: MusicTrack,
     state: PlayerState,
     like: LikeUiState,
     expanded: Boolean,
+    hasLyrics: Boolean,
+    onOpenLyrics: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenQueue: () -> Unit,
     viewModel: NowPlayingViewModel,
 ) {
     val motion = AuralisTheme.motion
     val spacing = AuralisTheme.spacing
-    // While dragging, the slider follows the finger; the player seeks once on release.
+    val adaptive = AuralisTheme.adaptive
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val duration = state.durationMs.coerceAtLeast(0)
     val fraction = dragFraction ?: if (duration > 0) state.positionMs.toFloat() / duration else 0f
-    // In step with the lyrics morph, which this folds and unfolds with.
     val resize: FiniteAnimationSpec<IntSize> = if (motion.reducedMotion) snap() else spring(dampingRatio = 1f, stiffness = MORPH_STIFFNESS)
     val enter = fadeIn(tween(AuralisMotion.DURATION_MEDIUM_MS))
     val exit = fadeOut(tween(AuralisMotion.DURATION_MEDIUM_MS))
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = AuralisTheme.shapes.extraLarge,
-        style = GlassStyle.Thick,
+        style = GlassStyle.Adaptive,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = spacing.xl, vertical = spacing.lg),
@@ -729,11 +759,27 @@ private fun PlayerPanel(
                     contentDescription = stringResource(if (state.isPlaying) R.string.feature_player_pause else R.string.feature_player_play),
                     onClick = viewModel::togglePlayPause,
                     size = 72.dp,
-                    iconSize = 48.dp,
+                    iconSize = 44.dp,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(AuralisTheme.adaptive.vibrant.copy(alpha = 0.22f))
-                        .border(1.dp, AuralisTheme.adaptive.glassHighlight.copy(alpha = 0.55f), CircleShape),
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    adaptive.vibrant.copy(alpha = 0.72f),
+                                    adaptive.dominant.copy(alpha = 0.56f),
+                                ),
+                            ),
+                        )
+                        .border(
+                            width = 1.5.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    adaptive.glassHighlight.copy(alpha = 0.85f),
+                                    adaptive.vibrant.copy(alpha = 0.35f),
+                                ),
+                            ),
+                            shape = CircleShape,
+                        ),
                 )
                 TransportButton(
                     icon = AuralisIcons.SkipNext,
@@ -769,15 +815,43 @@ private fun PlayerPanel(
                 enter = enter + expandVertically(resize),
                 exit = exit + shrinkVertically(resize),
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = spacing.xs),
-                    contentAlignment = Alignment.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    AudioOutputBadge(
-                        route = outputRoute,
-                        onClick = { openAudioOutputSettings(context) },
+                    TransportButton(
+                        icon = AuralisIcons.Lyrics,
+                        contentDescription = stringResource(R.string.feature_player_open_lyrics),
+                        onClick = onOpenLyrics,
+                        enabled = hasLyrics,
+                        size = 40.dp,
+                        iconSize = 20.dp,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        AudioOutputBadge(
+                            route = outputRoute,
+                            onClick = { openAudioOutputSettings(context) },
+                        )
+                        TransportButton(
+                            icon = AuralisIcons.Settings,
+                            contentDescription = stringResource(R.string.feature_player_equalizer),
+                            onClick = onOpenEqualizer,
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                        )
+                    }
+                    TransportButton(
+                        icon = AuralisIcons.Library,
+                        contentDescription = stringResource(R.string.feature_player_queue),
+                        onClick = onOpenQueue,
+                        size = 40.dp,
+                        iconSize = 20.dp,
                     )
                 }
             }

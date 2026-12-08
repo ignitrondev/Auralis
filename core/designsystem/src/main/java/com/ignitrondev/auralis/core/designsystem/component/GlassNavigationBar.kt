@@ -85,7 +85,7 @@ fun GlassNavigationBar(
             GlassSurface(
                 modifier = Modifier.weight(1f).height(BarHeight),
                 shape = AuralisTheme.shapes.capsule,
-                style = GlassStyle.Thick,
+                style = GlassStyle.Adaptive,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(BarInnerPadding),
@@ -151,7 +151,7 @@ fun RowScope.GlassNavigationBarItem(
                 .selectable(
                     selected = selected,
                     interactionSource = interactionSource,
-                    indication = ripple(color = colors.contentPrimary),
+                    indication = ripple(color = AuralisTheme.adaptive.glassHighlight),
                     role = Role.Tab,
                     onClick = onClick,
                 )

@@ -3,7 +3,6 @@
  */
 package com.ignitrondev.auralis.feature.home
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,11 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,7 +48,6 @@ import com.ignitrondev.auralis.core.designsystem.component.GlassLayers
 import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.component.LocalBottomChromePadding
-import com.ignitrondev.auralis.core.designsystem.component.rememberArtworkWash
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisTheme
 import com.ignitrondev.auralis.core.ui.CatalogActions
@@ -151,7 +145,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.feedItems(feed: HomeF
     }
 }
 
-/** Greeting, chips and the continue card, over a wash of the playing song's artwork. */
 @Composable
 private fun TopGroup(
     state: HomeUiState,
@@ -162,36 +155,16 @@ private fun TopGroup(
     onOpenCamera: () -> Unit,
 ) {
     val spacing = AuralisTheme.spacing
-    val colors = AuralisTheme.colors
     val playing = state.continueListening
-    val wash by rememberArtworkWash(playing?.track?.artworkUri)
-    val washAlpha by animateFloatAsState(if (wash != null) WASH_ALPHA else 0f, AuralisTheme.motion.fade(), label = "home wash")
-    Box(modifier = Modifier.fillMaxWidth()) {
-        // Artwork is the only colour on the screen (§8.2.1): the wash fades into the ground.
-        wash?.let { image ->
-            Box(Modifier.matchParentSize()) {
-                Image(
-                    bitmap = image,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.High,
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = washAlpha },
-                )
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, colors.background))),
-                )
-            }
-        }
-        Column(
-            modifier = Modifier.padding(top = topInset + spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(spacing.lg),
-        ) {
-            Header(playing != null, state.accountInitial, onOpenSettings, onOpenCamera)
-            if (state.moods.isNotEmpty()) MoodChips(state.moods, state.selectedMood, onSelectMood)
-            if (playing != null) ContinueCard(playing, onTogglePlay)
-        }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = topInset + spacing.xl),
+        verticalArrangement = Arrangement.spacedBy(spacing.lg),
+    ) {
+        Header(playing != null, state.accountInitial, onOpenSettings, onOpenCamera)
+        if (state.moods.isNotEmpty()) MoodChips(state.moods, state.selectedMood, onSelectMood)
+        if (playing != null) ContinueCard(playing, onTogglePlay)
     }
 }
 
@@ -210,14 +183,53 @@ private fun Header(
             else -> R.string.feature_home_greeting_evening
         },
     )
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.screenGutter),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                Image(
+                    painter = painterResource(DesignR.drawable.orbiters_mark),
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp),
+                )
+                Text(
+                    text = "Orbiters",
+                    style = AuralisTheme.typography.sectionTitle,
+                    color = AuralisTheme.colors.contentPrimary,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                GlassIconButton(
+                    icon = AuralisIcons.Camera,
+                    contentDescription = stringResource(R.string.feature_home_camera),
+                    onClick = onOpenCamera,
+                    style = GlassStyle.Floating,
+                )
+                GlassIconButton(
+                    icon = AuralisIcons.Settings,
+                    contentDescription = stringResource(R.string.feature_home_account),
+                    onClick = onOpenSettings,
+                    style = GlassStyle.Floating,
+                    content = initial?.let { letter ->
+                        {
+                            Text(text = letter, style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
+                        }
+                    },
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
             Text(
                 text = greeting,
                 style = AuralisTheme.typography.screenTitle,
@@ -228,23 +240,6 @@ private fun Header(
                 text = stringResource(if (hasPlayer) R.string.feature_home_subtitle_continue else R.string.feature_home_subtitle),
                 style = AuralisTheme.typography.body,
                 color = AuralisTheme.colors.contentSecondary,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            GlassIconButton(
-                icon = AuralisIcons.Camera,
-                contentDescription = stringResource(R.string.feature_home_camera),
-                onClick = onOpenCamera,
-            )
-            GlassIconButton(
-                icon = AuralisIcons.Settings,
-                contentDescription = stringResource(R.string.feature_home_account),
-                onClick = onOpenSettings,
-                content = initial?.let { letter ->
-                    {
-                        Text(text = letter, style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
-                    }
-                },
             )
         }
     }
@@ -271,19 +266,32 @@ private fun MoodChips(moods: List<Mood>, selected: String?, onSelect: (Mood) -> 
 @Composable
 private fun ContinueCard(playing: ContinueListening, onTogglePlay: () -> Unit) {
     val spacing = AuralisTheme.spacing
+    val adaptive = AuralisTheme.adaptive
     val track = playing.track
     GlassLayers(
         modifier = Modifier
             .padding(horizontal = spacing.screenGutter)
             .fillMaxWidth()
             .height(ContinueCardHeight)
-            .clip(AuralisTheme.shapes.extraLarge),
+            .clip(AuralisTheme.shapes.extraLarge)
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        adaptive.glassHighlight.copy(alpha = 0.58f),
+                        adaptive.vibrant.copy(alpha = 0.28f),
+                        adaptive.glassHighlight.copy(alpha = 0.36f),
+                    ),
+                ),
+                shape = AuralisTheme.shapes.extraLarge,
+            ),
         overlay = {
             GlassSurface(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(spacing.md),
                 shape = AuralisTheme.shapes.capsule,
+                style = GlassStyle.Adaptive,
             ) {
                 Text(
                     text = stringResource(R.string.feature_home_continue_listening),
@@ -321,18 +329,27 @@ private fun ContinueCard(playing: ContinueListening, onTogglePlay: () -> Unit) {
                     contentDescription = stringResource(if (playing.isPlaying) DesignR.string.core_designsystem_pause else DesignR.string.core_designsystem_play),
                     onClick = onTogglePlay,
                     size = 56.dp,
-                    style = GlassStyle.Clear,
+                    style = GlassStyle.Adaptive,
+                    selected = playing.isPlaying,
                 )
             }
         },
     ) {
         Box(Modifier.fillMaxSize()) {
             Artwork(uri = track.artworkUri, contentDescription = null, shape = AuralisTheme.shapes.extraLarge, modifier = Modifier.fillMaxSize())
-            // Darkens the lower part so the title reads over any cover.
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)), startY = 120f)),
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                adaptive.dominant.copy(alpha = 0.24f),
+                                adaptive.background.copy(alpha = 0.84f),
+                            ),
+                            startY = 90f,
+                        ),
+                    ),
             )
         }
     }
@@ -365,31 +382,35 @@ private fun QuickPicks(section: CatalogSection, actions: CatalogActions) {
 private fun QuickPick(track: MusicTrack, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
-    Row(
-        modifier = modifier
-            .clip(AuralisTheme.shapes.medium)
-            .background(colors.selection)
-            .border(1.dp, colors.borderSubtle, AuralisTheme.shapes.medium)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(spacing.xs + spacing.xxs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm + spacing.xxs),
+    GlassSurface(
+        modifier = modifier,
+        shape = AuralisTheme.shapes.large,
+        style = GlassStyle.Thin,
     ) {
-        Artwork(uri = track.artworkUri, contentDescription = null, shape = AuralisTheme.shapes.small, modifier = Modifier.size(QuickArtworkSize))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                style = AuralisTheme.typography.itemSubtitle.copy(color = colors.contentPrimary),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = track.artistNames,
-                style = AuralisTheme.typography.labelSmall,
-                color = colors.contentSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(spacing.xs + spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm + spacing.xxs),
+        ) {
+            Artwork(uri = track.artworkUri, contentDescription = null, shape = AuralisTheme.shapes.small, modifier = Modifier.size(QuickArtworkSize))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = AuralisTheme.typography.itemSubtitle.copy(color = colors.contentPrimary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = track.artistNames,
+                    style = AuralisTheme.typography.labelSmall,
+                    color = colors.contentSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -411,4 +432,3 @@ private val ContinueCardHeight = 214.dp
 private val QuickArtworkSize = 48.dp
 private const val QUICK_MIN = 4
 private const val QUICK_MAX = 8
-private const val WASH_ALPHA = 0.45f

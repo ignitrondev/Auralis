@@ -29,4 +29,12 @@ class OrbitersPaletteExtractorTest {
         assertEquals(1f, scheme.primaryText.green, 0.001f)
         assertEquals(1f, scheme.primaryText.blue, 0.001f)
     }
+
+    @Test
+    fun weakLowContrastArtworkFallsBackToNeutralPalette() {
+        val mutedGray = (0xFF shl 24) or (92 shl 16) or (94 shl 8) or 96
+        val pixels = IntArray(400) { mutedGray }
+        val scheme = OrbitersPaletteExtractor.extractFromPixels(pixels)
+        assertEquals(NeutralOrbitersColorScheme, scheme)
+    }
 }

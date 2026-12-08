@@ -210,7 +210,7 @@ fun AuralisApp(
                                 contentDescription = label,
                                 onClick = { navController.navigateToSearch(navOptions { launchSingleTop = true }) },
                                 size = 64.dp,
-                                style = GlassStyle.Thick,
+                                style = GlassStyle.Adaptive,
                                 modifier = Modifier.searchPill(this@SharedTransitionLayout, dockVisibility),
                             ) {
                                 Icon(

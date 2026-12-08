@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -55,6 +56,7 @@ import com.ignitrondev.auralis.core.designsystem.component.GlassButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassCard
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassSegmentedControl
+import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.component.LocalBottomChromePadding
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
@@ -485,7 +487,22 @@ private fun LibraryContentList(content: LibraryContent, actions: CatalogActions,
         LazyColumn(
             contentPadding = PaddingValues(top = spacing.md, bottom = LocalBottomChromePadding.current + spacing.xl),
         ) {
-            if (filter == LibraryFilter.All || filter == LibraryFilter.Playlists) {
+            if (filter == LibraryFilter.All) {
+                item(key = "quick-tiles") {
+                    LibraryQuickTileGrid(
+                        likedTitle = likedMusic.title,
+                        likedSubtitle = stringResource(R.string.feature_library_liked_music_subtitle),
+                        playlistsTitle = titles.getValue(LibraryCollection.PLAYLISTS),
+                        playlistsCount = content.items(LibraryCollection.PLAYLISTS).size,
+                        albumsTitle = titles.getValue(LibraryCollection.ALBUMS),
+                        albumsCount = content.items(LibraryCollection.ALBUMS).size,
+                        artistsTitle = titles.getValue(LibraryCollection.ARTISTS),
+                        artistsCount = content.items(LibraryCollection.ARTISTS).size,
+                        onOpenLiked = { actions.onClick(likedMusic)?.invoke() },
+                        onOpenCollection = onOpenCollection,
+                    )
+                }
+            } else if (filter == LibraryFilter.Playlists) {
                 item(key = "liked") {
                     CatalogRow(
                         item = likedMusic,
@@ -527,6 +544,115 @@ private fun LibraryContentList(content: LibraryContent, actions: CatalogActions,
                 } else {
                     history(content.history, actions)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryQuickTileGrid(
+    likedTitle: String,
+    likedSubtitle: String,
+    playlistsTitle: String,
+    playlistsCount: Int,
+    albumsTitle: String,
+    albumsCount: Int,
+    artistsTitle: String,
+    artistsCount: Int,
+    onOpenLiked: () -> Unit,
+    onOpenCollection: (LibraryCollection) -> Unit,
+) {
+    val spacing = AuralisTheme.spacing
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.screenGutter),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            LibraryGlassTile(
+                icon = AuralisIcons.Liked,
+                title = likedTitle,
+                subtitle = likedSubtitle,
+                onClick = onOpenLiked,
+                modifier = Modifier.weight(1f),
+            )
+            LibraryGlassTile(
+                icon = AuralisIcons.Library,
+                title = playlistsTitle,
+                subtitle = "$playlistsCount",
+                onClick = { onOpenCollection(LibraryCollection.PLAYLISTS) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            LibraryGlassTile(
+                icon = AuralisIcons.Album,
+                title = albumsTitle,
+                subtitle = "$albumsCount",
+                onClick = { onOpenCollection(LibraryCollection.ALBUMS) },
+                modifier = Modifier.weight(1f),
+            )
+            LibraryGlassTile(
+                icon = AuralisIcons.Home,
+                title = artistsTitle,
+                subtitle = "$artistsCount",
+                onClick = { onOpenCollection(LibraryCollection.ARTISTS) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibraryGlassTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = AuralisTheme.spacing
+    val colors = AuralisTheme.colors
+    val adaptive = AuralisTheme.adaptive
+    GlassSurface(
+        modifier = modifier
+            .height(108.dp)
+            .clickable(onClick = onClick),
+        shape = AuralisTheme.shapes.extraLarge,
+        style = GlassStyle.Adaptive,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(spacing.lg),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = adaptive.glassHighlight,
+                modifier = Modifier.size(24.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = AuralisTheme.typography.itemTitle,
+                    color = colors.contentPrimary,
+                    maxLines = 1,
+                )
+                Text(
+                    text = subtitle,
+                    style = AuralisTheme.typography.labelSmall,
+                    color = colors.contentSecondary,
+                    maxLines = 1,
+                )
             }
         }
     }

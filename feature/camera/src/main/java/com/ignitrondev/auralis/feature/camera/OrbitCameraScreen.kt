@@ -36,22 +36,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -74,10 +79,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -101,6 +104,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.ignitrondev.auralis.core.designsystem.component.Artwork
 import com.ignitrondev.auralis.core.designsystem.component.GlassButton
+import com.ignitrondev.auralis.core.designsystem.component.GlassChip
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassLayers
 import com.ignitrondev.auralis.core.designsystem.component.GlassSegmentedControl
@@ -108,6 +112,8 @@ import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.auralis.core.designsystem.theme.AuralisTheme
+import com.ignitrondev.auralis.core.designsystem.theme.OrbitersColorScheme
+import com.ignitrondev.auralis.core.designsystem.theme.OrbitersPaletteExtractor
 import com.ignitrondev.auralis.domain.model.MusicAlbum
 import com.ignitrondev.auralis.core.designsystem.R as DesignR
 import kotlinx.coroutines.Dispatchers
@@ -123,6 +129,10 @@ private data class PickedGalleryPhoto(
     val foregroundCutout: Bitmap?,
     val blurredBackdrop: Bitmap,
     val bounds: OrbitSubjectBounds?,
+    val foregroundCoverage: Float,
+    val photoScheme: OrbitersColorScheme? = null,
+    val backendLabel: String = MattingBackend.MlKit.label,
+    val inferenceTimeMs: Long = 0L,
 )
 
 @Composable
@@ -140,9 +150,13 @@ fun OrbitCameraDestination(
         onRetryLiked = viewModel::retry,
         onSelectLiked = viewModel::selectLikedSongs,
         onSelectAlbum = viewModel::selectAlbum,
+        onToggleCustomSong = viewModel::toggleCustomSong,
+        onClearCustomSongs = viewModel::clearCustomSongs,
+        onApplyCustomSongs = viewModel::applyCustomSongs,
         onLoadSavedAlbums = viewModel::loadSavedAlbums,
         onAlbumQueryChange = viewModel::onAlbumSearchQueryChange,
         onSelectBackgroundMode = viewModel::selectBackgroundMode,
+        onToggleDebugMask = viewModel::toggleDebugMaskOverlay,
         onToggleLens = viewModel::toggleLens,
         onCaptureStarted = viewModel::markCapturing,
         onCaptureResult = viewModel::markCaptureResult,
@@ -159,9 +173,13 @@ fun OrbitCameraScreen(
     onRetryLiked: () -> Unit,
     onSelectLiked: () -> Unit,
     onSelectAlbum: (MusicAlbum) -> Unit,
+    onToggleCustomSong: (OrbitCardSpec) -> Unit,
+    onClearCustomSongs: () -> Unit,
+    onApplyCustomSongs: () -> Unit,
     onLoadSavedAlbums: () -> Unit,
     onAlbumQueryChange: (String) -> Unit,
     onSelectBackgroundMode: (OrbitBackgroundMode) -> Unit,
+    onToggleDebugMask: () -> Unit,
     onToggleLens: () -> Unit,
     onCaptureStarted: () -> Unit,
     onCaptureResult: (Boolean) -> Unit,
@@ -197,15 +215,25 @@ fun OrbitCameraScreen(
         scope.launch {
             val loaded = withContext(Dispatchers.Default) {
                 val bitmap = loadGalleryBitmap(context, uri) ?: return@withContext null
-                val segmentation = SingleImageSelfieSegmenter.segment(bitmap, cacheKey = uri.toString())
-                val cutout = OrbitPhotoCompositor.createForegroundCutout(bitmap, segmentation?.mask)
+                val segmentation = SingleImageSelfieSegmenter.segment(
+                    bitmap = bitmap,
+                    cacheKey = uri.toString(),
+                    context = context,
+                )
+                val cutout = segmentation?.decontaminatedCutout
+                    ?: OrbitPhotoCompositor.createForegroundCutout(bitmap, segmentation?.mask)
                 val blurred = OrbitPhotoCompositor.createBlurredBackdrop(bitmap)
+                val extractedPhotoScheme = OrbitersPaletteExtractor.extractFromBitmap(bitmap)
                 PickedGalleryPhoto(
                     bitmap = bitmap,
                     mask = segmentation?.mask,
                     foregroundCutout = cutout,
                     blurredBackdrop = blurred,
                     bounds = segmentation?.subjectBounds,
+                    foregroundCoverage = segmentation?.foregroundCoverage ?: 0f,
+                    photoScheme = extractedPhotoScheme,
+                    backendLabel = segmentation?.backend?.label ?: MattingBackend.MlKit.label,
+                    inferenceTimeMs = segmentation?.inferenceTimeMs ?: 0L,
                 )
             }
             loadingGalleryPhoto = false
@@ -255,9 +283,13 @@ fun OrbitCameraScreen(
                 onRetryLiked = onRetryLiked,
                 onSelectLiked = onSelectLiked,
                 onSelectAlbum = onSelectAlbum,
+                onToggleCustomSong = onToggleCustomSong,
+                onClearCustomSongs = onClearCustomSongs,
+                onApplyCustomSongs = onApplyCustomSongs,
                 onLoadSavedAlbums = onLoadSavedAlbums,
                 onAlbumQueryChange = onAlbumQueryChange,
                 onSelectBackgroundMode = onSelectBackgroundMode,
+                onToggleDebugMask = onToggleDebugMask,
                 onToggleLens = onToggleLens,
                 onCaptureStarted = onCaptureStarted,
                 onCaptureResult = onCaptureResult,
@@ -295,9 +327,13 @@ private fun ActiveOrbitCameraView(
     onRetryLiked: () -> Unit,
     onSelectLiked: () -> Unit,
     onSelectAlbum: (MusicAlbum) -> Unit,
+    onToggleCustomSong: (OrbitCardSpec) -> Unit,
+    onClearCustomSongs: () -> Unit,
+    onApplyCustomSongs: () -> Unit,
     onLoadSavedAlbums: () -> Unit,
     onAlbumQueryChange: (String) -> Unit,
     onSelectBackgroundMode: (OrbitBackgroundMode) -> Unit,
+    onToggleDebugMask: () -> Unit,
     onToggleLens: () -> Unit,
     onCaptureStarted: () -> Unit,
     onCaptureResult: (Boolean) -> Unit,
@@ -306,7 +342,29 @@ private fun ActiveOrbitCameraView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val adaptiveScheme = AuralisTheme.adaptive
+    val liveAdaptiveScheme = AuralisTheme.adaptive
+
+    LaunchedEffect(context) {
+        OrbitStudioSettingsStore.load(context)
+    }
+    val studioSettings by OrbitStudioSettingsStore.state.collectAsStateWithLifecycle()
+    val themeScheme = studioSettings.colorTheme.resolveScheme(
+        albumScheme = liveAdaptiveScheme,
+        photoScheme = pickedPhoto?.photoScheme,
+    )
+    var lockedScheme by remember { mutableStateOf<OrbitersColorScheme?>(null) }
+    LaunchedEffect(studioSettings.paletteLocked) {
+        lockedScheme = if (studioSettings.paletteLocked) {
+            lockedScheme ?: themeScheme
+        } else {
+            null
+        }
+    }
+    val adaptiveScheme = if (studioSettings.paletteLocked) {
+        lockedScheme ?: themeScheme
+    } else {
+        themeScheme
+    }
 
     val renderer = remember { OrbitCardRenderer() }
     val liveSegmenter = remember { LiveSelfieSegmenter() }
@@ -315,16 +373,40 @@ private fun ActiveOrbitCameraView(
         ResourcesCompat.getDrawable(context.resources, DesignR.drawable.orbiters_mark, null)
     }
     var showSourcePicker by remember { mutableStateOf(false) }
+    var showStudioSettings by remember { mutableStateOf(false) }
+    var featuredArtworkRaw by remember { mutableStateOf<Bitmap?>(null) }
     var featuredArtworkBackdrop by remember { mutableStateOf<Bitmap?>(null) }
+    var galleryBlurredBackdrop by remember(pickedPhoto) { mutableStateOf(pickedPhoto?.blurredBackdrop) }
+    var photoFraming by remember(pickedPhoto) { mutableStateOf(OrbitPhotoFraming()) }
 
     LaunchedEffect(state.featuredArtworkUri) {
         val uri = state.featuredArtworkUri
-        featuredArtworkBackdrop = if (uri.isNullOrBlank()) {
+        featuredArtworkRaw = if (uri.isNullOrBlank()) {
             null
         } else {
             withContext(Dispatchers.IO) {
-                loadArtworkBitmap(context, uri)?.let { OrbitPhotoCompositor.createBlurredBackdrop(it) }
+                loadArtworkBitmap(context, uri)
             }
+        }
+    }
+
+    LaunchedEffect(featuredArtworkRaw, studioSettings.backgroundBlur) {
+        val raw = featuredArtworkRaw
+        if (raw == null || raw.isRecycled) {
+            featuredArtworkBackdrop = null
+            return@LaunchedEffect
+        }
+        delay(40L)
+        featuredArtworkBackdrop = withContext(Dispatchers.Default) {
+            OrbitPhotoCompositor.createBlurredBackdrop(raw, studioSettings.backgroundBlur)
+        }
+    }
+
+    LaunchedEffect(pickedPhoto, studioSettings.backgroundBlur) {
+        val photo = pickedPhoto ?: return@LaunchedEffect
+        delay(50L)
+        galleryBlurredBackdrop = withContext(Dispatchers.Default) {
+            OrbitPhotoCompositor.createBlurredBackdrop(photo.bitmap, studioSettings.backgroundBlur)
         }
     }
 
@@ -337,12 +419,17 @@ private fun ActiveOrbitCameraView(
 
     var liveSubjectMask by remember { mutableStateOf<Bitmap?>(null) }
     var liveSubjectBounds by remember { mutableStateOf<OrbitSubjectBounds?>(null) }
+    var liveForegroundCoverage by remember { mutableFloatStateOf(0f) }
     var orbitPhase by remember { mutableFloatStateOf(0f) }
     var flashVisible by remember { mutableStateOf(false) }
     var artworks by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
 
+    val visibleCards = remember(state.cards, studioSettings.cardCount) {
+        state.cards.take(studioSettings.cardCount)
+    }
     val currentLensFacing by rememberUpdatedState(state.lensFacing)
-    val currentCards by rememberUpdatedState(state.cards)
+    val currentCards by rememberUpdatedState(visibleCards)
+    val currentSettings by rememberUpdatedState(studioSettings)
     val isCapturing = state.captureStatus == OrbitCaptureStatus.Capturing
     val isGalleryMode = pickedPhoto != null
 
@@ -384,18 +471,27 @@ private fun ActiveOrbitCameraView(
         artworks = loaded
     }
 
-    LaunchedEffect(isCapturing) {
-        if (isCapturing) return@LaunchedEffect
+    LaunchedEffect(isCapturing, studioSettings.autoRotationEnabled) {
+        if (isCapturing || !studioSettings.autoRotationEnabled) return@LaunchedEffect
         var lastFrameNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
                 if (lastFrameNanos != 0L) {
                     val dtSeconds = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    orbitPhase += dtSeconds * OrbitLayoutEngine.DEFAULT_ORBIT_SPEED_RAD_PER_SEC
+                    val speed = currentSettings.rotationSpeed
+                    if (speed > 0f) {
+                        orbitPhase += dtSeconds * OrbitLayoutEngine.DEFAULT_ORBIT_SPEED_RAD_PER_SEC * speed
+                    }
                 }
                 lastFrameNanos = frameNanos
             }
         }
+    }
+
+    LaunchedEffect(state.lensFacing) {
+        liveSubjectMask = null
+        liveSubjectBounds = null
+        liveForegroundCoverage = 0f
     }
 
     LaunchedEffect(state.captureStatus) {
@@ -488,6 +584,7 @@ private fun ActiveOrbitCameraView(
                                     if (active) {
                                         liveSubjectMask = result.mask
                                         liveSubjectBounds = OrbitLayoutEngine.smoothBounds(liveSubjectBounds, result.subjectBounds)
+                                        liveForegroundCoverage = result.foregroundCoverage
                                     }
                                 }
                             }
@@ -528,9 +625,11 @@ private fun ActiveOrbitCameraView(
         val frozenPhase = orbitPhase
         val frozenCards = currentCards
         val frozenArtworks = artworks
-        val frozenMode = state.backgroundMode
+        val frozenSettings = currentSettings
+        val frozenMode = frozenSettings.backgroundMode
         val frozenScheme = adaptiveScheme
         val frozenArtworkBg = featuredArtworkBackdrop
+        val frozenBlur = galleryBlurredBackdrop ?: selected.blurredBackdrop
 
         onCaptureStarted()
         flashVisible = true
@@ -545,11 +644,16 @@ private fun ActiveOrbitCameraView(
                     phaseRadians = frozenPhase,
                     subjectBounds = selected.bounds,
                     foregroundCutout = selected.foregroundCutout,
-                    blurredBackdrop = selected.blurredBackdrop,
+                    blurredBackdrop = frozenBlur,
                     backgroundMode = frozenMode,
                     adaptiveScheme = frozenScheme,
                     artworkBackdrop = frozenArtworkBg,
-                    logoDrawable = orbitersLogo?.constantState?.newDrawable()?.mutate() ?: orbitersLogo,
+                    settings = frozenSettings,
+                    logoDrawable = if (frozenSettings.watermarkEnabled) {
+                        orbitersLogo?.constantState?.newDrawable()?.mutate() ?: orbitersLogo
+                    } else {
+                        null
+                    },
                     sourceLabel = state.sourceLabel,
                 )
                 OrbitPhotoCompositor.saveToGallery(context, composited) != null
@@ -567,7 +671,8 @@ private fun ActiveOrbitCameraView(
         val frozenCards = currentCards
         val frozenArtworks = artworks
         val frozenBounds = liveSubjectBounds
-        val frozenMode = state.backgroundMode
+        val frozenSettings = currentSettings
+        val frozenMode = frozenSettings.backgroundMode
         val frozenScheme = adaptiveScheme
         val frozenArtworkBg = featuredArtworkBackdrop
         val mirrorFront = currentLensFacing == CameraSelector.LENS_FACING_FRONT
@@ -587,8 +692,10 @@ private fun ActiveOrbitCameraView(
                                 image.close()
                             } ?: return@withContext false
 
-                            val segmentation = if (frozenCards.isNotEmpty() || frozenMode != OrbitBackgroundMode.Original) {
-                                SingleImageSelfieSegmenter.segment(photo)
+                            val needSegmentation = frozenSettings.subjectMaskingEnabled &&
+                                (frozenCards.isNotEmpty() || frozenMode != OrbitBackgroundMode.Original)
+                            val segmentation = if (needSegmentation) {
+                                SingleImageSelfieSegmenter.segment(photo, context = context)
                             } else {
                                 null
                             }
@@ -599,10 +706,16 @@ private fun ActiveOrbitCameraView(
                                 artworks = frozenArtworks,
                                 phaseRadians = frozenPhase,
                                 subjectBounds = segmentation?.subjectBounds ?: frozenBounds,
+                                foregroundCutout = segmentation?.decontaminatedCutout,
                                 backgroundMode = frozenMode,
                                 adaptiveScheme = frozenScheme,
                                 artworkBackdrop = frozenArtworkBg,
-                                logoDrawable = orbitersLogo?.constantState?.newDrawable()?.mutate() ?: orbitersLogo,
+                                settings = frozenSettings,
+                                logoDrawable = if (frozenSettings.watermarkEnabled) {
+                                    orbitersLogo?.constantState?.newDrawable()?.mutate() ?: orbitersLogo
+                                } else {
+                                    null
+                                },
                                 sourceLabel = state.sourceLabel,
                             )
                             OrbitPhotoCompositor.saveToGallery(context, composited) != null
@@ -647,9 +760,34 @@ private fun ActiveOrbitCameraView(
     GlassLayers(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { _, dragAmount ->
-                    orbitPhase += dragAmount * 0.006f
+            .pointerInput(pickedPhoto) {
+                if (pickedPhoto != null) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextZoom = (photoFraming.zoom * zoom).coerceIn(1f, 3f)
+                        val zoomed = photoFraming.copy(zoom = nextZoom)
+                        photoFraming = OrbitLayoutEngine.applyPanDelta(
+                            framing = zoomed,
+                            dragX = pan.x,
+                            dragY = pan.y,
+                            sourceWidth = pickedPhoto.bitmap.width,
+                            sourceHeight = pickedPhoto.bitmap.height,
+                            viewportWidth = size.width.toFloat(),
+                            viewportHeight = size.height.toFloat(),
+                        )
+                    }
+                } else {
+                    detectHorizontalDragGestures { _, dragAmount ->
+                        orbitPhase += dragAmount * 0.006f
+                    }
+                }
+            }
+            .pointerInput(pickedPhoto) {
+                if (pickedPhoto != null) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            photoFraming = OrbitPhotoFraming()
+                        },
+                    )
                 }
             },
         overlay = {
@@ -696,6 +834,46 @@ private fun ActiveOrbitCameraView(
                         style = GlassStyle.Floating,
                     )
                 }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 68.dp, end = AuralisTheme.spacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.sm),
+            ) {
+                GlassSurface(
+                    shape = AuralisTheme.shapes.capsule,
+                    style = GlassStyle.Floating,
+                    modifier = Modifier.clickable(onClick = onToggleDebugMask),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = AuralisTheme.spacing.md, vertical = AuralisTheme.spacing.xs + AuralisTheme.spacing.xxs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.xs),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (state.debugMaskOverlay) Color(0xFFFF30B4) else AuralisTheme.colors.contentTertiary),
+                        )
+                        Text(
+                            text = stringResource(R.string.feature_camera_debug_mask),
+                            style = AuralisTheme.typography.labelSmall,
+                            color = if (state.debugMaskOverlay) AuralisTheme.colors.contentPrimary else AuralisTheme.colors.contentSecondary,
+                        )
+                    }
+                }
+
+                GlassIconButton(
+                    icon = AuralisIcons.Settings,
+                    contentDescription = stringResource(R.string.feature_camera_settings_open),
+                    onClick = { showStudioSettings = true },
+                    style = GlassStyle.Floating,
+                )
             }
 
             val toastText = when {
@@ -745,9 +923,26 @@ private fun ActiveOrbitCameraView(
                     )
                 }
 
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = AuralisTheme.spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(AuralisTheme.spacing.xs),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(OrbitVisualPreset.entries) { preset ->
+                        GlassChip(
+                            label = orbitPresetLabel(preset),
+                            selected = studioSettings.activePreset == preset,
+                            onClick = {
+                                OrbitStudioSettingsStore.update(context) { preset.applyTo(it) }
+                                onSelectBackgroundMode(OrbitStudioSettingsStore.state.value.backgroundMode)
+                            },
+                        )
+                    }
+                }
+
                 GlassSegmentedControl(
                     options = OrbitBackgroundMode.entries,
-                    selected = state.backgroundMode,
+                    selected = studioSettings.backgroundMode,
                     labelOf = { mode ->
                         when (mode) {
                             OrbitBackgroundMode.Original -> stringResource(R.string.feature_camera_bg_original)
@@ -756,7 +951,10 @@ private fun ActiveOrbitCameraView(
                             OrbitBackgroundMode.Hybrid -> stringResource(R.string.feature_camera_bg_hybrid)
                         }
                     },
-                    onSelect = onSelectBackgroundMode,
+                    onSelect = { mode ->
+                        onSelectBackgroundMode(mode)
+                        OrbitStudioSettingsStore.update(context) { it.copy(backgroundMode = mode) }
+                    },
                     modifier = Modifier.padding(horizontal = AuralisTheme.spacing.xs),
                 )
 
@@ -799,12 +997,6 @@ private fun ActiveOrbitCameraView(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (pickedPhoto != null) {
-                Image(
-                    bitmap = pickedPhoto.bitmap.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val mappedBounds = OrbitLayoutEngine.mapBoundsToViewport(
                         bounds = activeBounds,
@@ -812,27 +1004,55 @@ private fun ActiveOrbitCameraView(
                         sourceHeight = pickedPhoto.bitmap.height,
                         viewportWidth = size.width,
                         viewportHeight = size.height,
+                        framing = photoFraming,
+                    )
+                    val ringGeometry = OrbitLayoutEngine.computeRingGeometry(
+                        viewportWidth = size.width,
+                        viewportHeight = size.height,
+                        subjectBounds = mappedBounds,
+                        settings = studioSettings,
                     )
                     val placements = OrbitLayoutEngine.computePlacements(
-                        count = state.cards.size,
+                        count = visibleCards.size,
                         phaseRadians = orbitPhase,
                         viewportWidth = size.width,
                         viewportHeight = size.height,
                         subjectBounds = mappedBounds,
+                        settings = studioSettings,
                     )
+                    val debugInfo = if (state.debugMaskOverlay) {
+                        OrbitDebugOverlayInfo(
+                            subjectBounds = mappedBounds,
+                            ringGeometry = ringGeometry,
+                            maskWidth = activeMask?.width ?: 0,
+                            maskHeight = activeMask?.height ?: 0,
+                            foregroundCoverage = pickedPhoto.foregroundCoverage,
+                            hasForegroundCutout = pickedPhoto.foregroundCutout != null && studioSettings.subjectMaskingEnabled,
+                            backendLabel = pickedPhoto.backendLabel,
+                            inferenceTimeMs = pickedPhoto.inferenceTimeMs,
+                        )
+                    } else {
+                        null
+                    }
+                    val activeBlur = galleryBlurredBackdrop ?: pickedPhoto.blurredBackdrop
                     renderer.drawOrbitScene(
                         canvas = drawContext.canvas.nativeCanvas,
-                        cards = state.cards,
+                        cards = visibleCards,
                         artworks = artworks,
                         placements = placements,
                         subjectMask = activeMask,
+                        sourcePhoto = pickedPhoto.bitmap,
                         foregroundCutout = pickedPhoto.foregroundCutout,
-                        blurredBackground = pickedPhoto.blurredBackdrop,
-                        blurredForeground = pickedPhoto.blurredBackdrop,
-                        backgroundMode = state.backgroundMode,
+                        blurredBackground = activeBlur,
+                        blurredForeground = activeBlur,
+                        backgroundMode = studioSettings.backgroundMode,
                         adaptiveScheme = adaptiveScheme,
                         artworkBackdrop = featuredArtworkBackdrop,
+                        ringGeometry = ringGeometry,
+                        settings = studioSettings,
+                        photoFraming = photoFraming,
                         isLivePreview = false,
+                        debugOverlay = debugInfo,
                     )
                 }
             } else if (cameraUnavailable) {
@@ -873,24 +1093,46 @@ private fun ActiveOrbitCameraView(
                     } else {
                         activeBounds
                     }
+                    val ringGeometry = OrbitLayoutEngine.computeRingGeometry(
+                        viewportWidth = size.width,
+                        viewportHeight = size.height,
+                        subjectBounds = mappedBounds,
+                        settings = studioSettings,
+                    )
                     val placements = OrbitLayoutEngine.computePlacements(
-                        count = state.cards.size,
+                        count = visibleCards.size,
                         phaseRadians = orbitPhase,
                         viewportWidth = size.width,
                         viewportHeight = size.height,
                         subjectBounds = mappedBounds,
+                        settings = studioSettings,
                     )
+                    val debugInfo = if (state.debugMaskOverlay) {
+                        OrbitDebugOverlayInfo(
+                            subjectBounds = mappedBounds,
+                            ringGeometry = ringGeometry,
+                            maskWidth = activeMask?.width ?: 0,
+                            maskHeight = activeMask?.height ?: 0,
+                            foregroundCoverage = liveForegroundCoverage,
+                            hasForegroundCutout = false,
+                        )
+                    } else {
+                        null
+                    }
                     renderer.drawOrbitScene(
                         canvas = drawContext.canvas.nativeCanvas,
-                        cards = state.cards,
+                        cards = visibleCards,
                         artworks = artworks,
                         placements = placements,
                         subjectMask = activeMask,
                         foregroundCutout = null,
-                        backgroundMode = state.backgroundMode,
+                        backgroundMode = studioSettings.backgroundMode,
                         adaptiveScheme = adaptiveScheme,
                         artworkBackdrop = featuredArtworkBackdrop,
+                        ringGeometry = ringGeometry,
+                        settings = studioSettings,
                         isLivePreview = true,
+                        debugOverlay = debugInfo,
                     )
                 }
             }
@@ -937,7 +1179,29 @@ private fun ActiveOrbitCameraView(
                 onSelectAlbum(album)
                 showSourcePicker = false
             },
+            onToggleSong = onToggleCustomSong,
+            onClearSongs = onClearCustomSongs,
+            onApplySongs = {
+                onApplyCustomSongs()
+                showSourcePicker = false
+            },
             onDismiss = { showSourcePicker = false },
+        )
+    }
+
+    if (showStudioSettings) {
+        OrbitStudioSettingsSheet(
+            settings = studioSettings,
+            onUpdate = { transform ->
+                OrbitStudioSettingsStore.update(context, transform)
+                val updatedMode = OrbitStudioSettingsStore.state.value.backgroundMode
+                onSelectBackgroundMode(updatedMode)
+            },
+            onReset = {
+                OrbitStudioSettingsStore.reset(context)
+                onSelectBackgroundMode(OrbitStudioSettings().backgroundMode)
+            },
+            onDismiss = { showStudioSettings = false },
         )
     }
 }
@@ -1014,6 +1278,7 @@ private fun StatusPill(
                     val label = when (source) {
                         OrbitSource.LikedSongs -> stringResource(R.string.feature_camera_orbiting_count, likedSongs.cards.size)
                         is OrbitSource.Album -> source.title
+                        is OrbitSource.CustomSongs -> stringResource(R.string.feature_camera_custom_orbiting_count, likedSongs.cards.size)
                     }
                     Text(
                         text = label,
@@ -1028,6 +1293,11 @@ private fun StatusPill(
     }
 }
 
+private enum class PickerTab {
+    Songs,
+    Albums,
+}
+
 @Composable
 private fun OrbitSourcePickerSheet(
     selectedSource: OrbitSource,
@@ -1035,13 +1305,22 @@ private fun OrbitSourcePickerSheet(
     onQueryChange: (String) -> Unit,
     onSelectLiked: () -> Unit,
     onSelectAlbum: (MusicAlbum) -> Unit,
+    onToggleSong: (OrbitCardSpec) -> Unit,
+    onClearSongs: () -> Unit,
+    onApplySongs: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
+    val adaptive = AuralisTheme.adaptive
+    var activeTab by remember { mutableStateOf(PickerTab.Songs) }
     val showingSearch = pickerState.query.isNotBlank()
     val albums = if (showingSearch) pickerState.searchResults else pickerState.savedAlbums
+    val songs = if (showingSearch) pickerState.searchSongs else pickerState.suggestedSongs
     val isLoading = if (showingSearch) pickerState.searching else pickerState.loadingSaved
+    val selectedSongIds = remember(pickerState.selectedSongs) {
+        pickerState.selectedSongs.map { it.trackId }.toSet()
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1064,6 +1343,7 @@ private fun OrbitSourcePickerSheet(
                     .fillMaxWidth()
                     .padding(horizontal = spacing.md, vertical = spacing.md)
                     .navigationBarsPadding()
+                    .imePadding()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -1140,6 +1420,18 @@ private fun OrbitSourcePickerSheet(
                         }
                     }
 
+                    GlassSegmentedControl(
+                        options = PickerTab.entries,
+                        selected = activeTab,
+                        labelOf = { tab ->
+                            when (tab) {
+                                PickerTab.Songs -> stringResource(R.string.feature_camera_tab_songs)
+                                PickerTab.Albums -> stringResource(R.string.feature_camera_tab_albums)
+                            }
+                        },
+                        onSelect = { activeTab = it },
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1159,7 +1451,7 @@ private fun OrbitSourcePickerSheet(
                         Box(modifier = Modifier.weight(1f)) {
                             if (pickerState.query.isEmpty()) {
                                 Text(
-                                    text = stringResource(R.string.feature_camera_search_albums),
+                                    text = stringResource(R.string.feature_camera_search_music),
                                     style = AuralisTheme.typography.body,
                                     color = colors.contentTertiary,
                                 )
@@ -1185,7 +1477,7 @@ private fun OrbitSourcePickerSheet(
                         }
                     }
 
-                    if (!showingSearch && albums.isNotEmpty()) {
+                    if (activeTab == PickerTab.Albums && !showingSearch && albums.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.feature_camera_saved_albums),
                             style = AuralisTheme.typography.labelSmall,
@@ -1205,6 +1497,102 @@ private fun OrbitSourcePickerSheet(
                                     strokeWidth = 2.5.dp,
                                     modifier = Modifier.size(26.dp),
                                 )
+                            }
+                        }
+                        activeTab == PickerTab.Songs && songs.isEmpty() -> {
+                            Text(
+                                text = stringResource(R.string.feature_camera_no_songs),
+                                style = AuralisTheme.typography.bodySmall,
+                                color = colors.contentTertiary,
+                                modifier = Modifier.padding(vertical = spacing.md),
+                            )
+                        }
+                        activeTab == PickerTab.Songs -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                items(songs, key = { it.trackId }) { song ->
+                                    val isChecked = song.trackId in selectedSongIds
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(AuralisTheme.shapes.large)
+                                            .background(if (isChecked) adaptive.vibrant.copy(alpha = 0.24f) else colors.selection)
+                                            .border(
+                                                1.dp,
+                                                if (isChecked) adaptive.glassHighlight.copy(alpha = 0.78f) else colors.borderSubtle,
+                                                AuralisTheme.shapes.large,
+                                            )
+                                            .clickable { onToggleSong(song) }
+                                            .padding(spacing.sm + spacing.xxs),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                                    ) {
+                                        Artwork(
+                                            uri = song.artworkUri,
+                                            contentDescription = null,
+                                            shape = AuralisTheme.shapes.small,
+                                            modifier = Modifier.size(44.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = song.title,
+                                                style = AuralisTheme.typography.itemTitle,
+                                                color = colors.contentPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (song.artist.isNotBlank()) {
+                                                Text(
+                                                    text = song.artist,
+                                                    style = AuralisTheme.typography.itemSubtitle,
+                                                    color = colors.contentSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isChecked) adaptive.vibrant else Color.Transparent)
+                                                .border(
+                                                    1.5.dp,
+                                                    if (isChecked) adaptive.glassHighlight else colors.borderSubtle,
+                                                    CircleShape,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (isChecked) {
+                                                Icon(
+                                                    imageVector = AuralisIcons.Saved,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (pickerState.selectedSongs.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    GlassButton(
+                                        text = stringResource(R.string.feature_camera_clear_selection),
+                                        onClick = onClearSongs,
+                                    )
+                                    GlassButton(
+                                        text = stringResource(R.string.feature_camera_use_selected_songs, pickerState.selectedSongs.size),
+                                        onClick = onApplySongs,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
                         }
                         albums.isEmpty() -> {

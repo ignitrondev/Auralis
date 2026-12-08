@@ -1,8 +1,10 @@
 package com.ignitrondev.auralis.feature.camera
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.camera.core.ExperimentalGetImage
@@ -13,6 +15,7 @@ import com.google.mlkit.vision.segmentation.SegmentationMask
 import com.google.mlkit.vision.segmentation.Segmenter
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.nio.ByteOrder
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
@@ -25,6 +28,11 @@ data class SegmentationResult(
     val subjectBounds: OrbitSubjectBounds?,
     val sourceWidth: Int,
     val sourceHeight: Int,
+    val foregroundCoverage: Float = 0f,
+    val decontaminatedCutout: Bitmap? = null,
+    val backend: MattingBackend = MattingBackend.MlKit,
+    val inferenceTimeMs: Long = 0L,
+    val memoryDeltaKb: Long = 0L,
 )
 
 class LiveSelfieSegmenter {
@@ -105,12 +113,21 @@ object SingleImageSelfieSegmenter {
     private const val MAX_SEGMENTATION_DIMENSION = 512
     private val cache = LruCache<String, SegmentationResult>(4)
 
-    suspend fun segment(bitmap: Bitmap, cacheKey: String? = null): SegmentationResult? {
+    suspend fun segment(
+        bitmap: Bitmap,
+        cacheKey: String? = null,
+        context: Context? = null,
+    ): SegmentationResult? {
+        if (context != null) {
+            val modNetResult = ModNetMattingEngine.matte(context, bitmap, cacheKey)
+            if (modNetResult != null) return modNetResult
+        }
         if (cacheKey != null) {
             cache.get(cacheKey)?.let { cached ->
                 if (!cached.mask.isRecycled) return cached
             }
         }
+        val startMs = SystemClock.elapsedRealtime()
         val segmenter = try {
             Segmentation.getClient(
                 SelfieSegmenterOptions.Builder()
@@ -135,12 +152,16 @@ object SingleImageSelfieSegmenter {
                     if (continuation.isActive) continuation.resume(null)
                 }
             }
+            val elapsedMs = SystemClock.elapsedRealtime() - startMs
             val built = mask?.let {
                 buildSegmentationResult(
                     segmentationMask = it,
                     rotationDegrees = 0,
                     mirrorHorizontally = false,
                     smoothEdges = true,
+                )?.copy(
+                    backend = MattingBackend.MlKit,
+                    inferenceTimeMs = elapsedMs,
                 )
             }
             if (built != null && cacheKey != null) {
@@ -179,6 +200,7 @@ internal fun buildSegmentationResult(
         null
     } else {
         val buffer = segmentationMask.buffer
+        buffer.order(ByteOrder.nativeOrder())
         buffer.rewind()
         val pixelCount = width * height
         if (buffer.remaining() < pixelCount * 4) {
@@ -252,6 +274,7 @@ internal fun buildSegmentationResult(
                 subjectBounds = bounds,
                 sourceWidth = orientedBitmap.width,
                 sourceHeight = orientedBitmap.height,
+                foregroundCoverage = foregroundCount.toFloat() / pixelCount.coerceAtLeast(1),
             )
         }
     }

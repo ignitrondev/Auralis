@@ -24,6 +24,7 @@ androidx-test-espresso = "3.7.0"
 backdrop = "2.0.1"
 camerax = "1.4.2"
 mlkit-segmentation-selfie = "16.0.0-beta6"
+litert = "2.3.2"
 compose-multiplatform = "1.12.2"
 javafx = "21.0.8"
 compile-sdk = "37"
@@ -79,6 +80,8 @@ androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", 
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 mlkit-segmentation-selfie = { group = "com.google.mlkit", name = "segmentation-selfie", version.ref = "mlkit-segmentation-selfie" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
+litert-gpu = { group = "com.google.ai.edge.litert", name = "litert-gpu", version.ref = "litert" }
 
 # Build-logic dependencies
 android-gradle-plugin = { group = "com.android.tools.build", name = "gradle", version.ref = "agp" }

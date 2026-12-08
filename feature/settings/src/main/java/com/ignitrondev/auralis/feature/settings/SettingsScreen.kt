@@ -5,7 +5,9 @@ package com.ignitrondev.auralis.feature.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,7 @@ import com.ignitrondev.auralis.core.designsystem.component.Artwork
 import com.ignitrondev.auralis.core.designsystem.component.GlassButton
 import com.ignitrondev.auralis.core.designsystem.component.GlassCard
 import com.ignitrondev.auralis.core.designsystem.component.GlassIconButton
+import com.ignitrondev.auralis.core.designsystem.component.GlassStyle
 import com.ignitrondev.auralis.core.designsystem.component.GlassSurface
 import com.ignitrondev.auralis.core.designsystem.component.GlassSwitch
 import com.ignitrondev.auralis.core.designsystem.component.LocalBottomChromePadding
@@ -66,6 +69,13 @@ import com.ignitrondev.auralis.core.ui.MessageState
 import com.ignitrondev.auralis.domain.auth.AuthState
 import com.ignitrondev.auralis.core.ui.R as UiR
 
+private enum class SettingsSection {
+    Account,
+    Appearance,
+    Updates,
+    About,
+}
+
 @Composable
 fun SettingsScreen(
     onSignIn: () -> Unit,
@@ -73,8 +83,11 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.authState.collectAsStateWithLifecycle()
+    val update by viewModel.update.collectAsStateWithLifecycle()
     val spacing = AuralisTheme.spacing
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var expandedSection by remember { mutableStateOf<SettingsSection?>(SettingsSection.Appearance) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -85,21 +98,49 @@ fun SettingsScreen(
                 top = top + spacing.xl,
                 bottom = LocalBottomChromePadding.current + spacing.xl,
             ),
-        verticalArrangement = Arrangement.spacedBy(spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        Text(stringResource(R.string.feature_settings_title), style = AuralisTheme.typography.screenTitle, color = AuralisTheme.colors.contentPrimary)
+        Text(
+            text = stringResource(R.string.feature_settings_title),
+            style = AuralisTheme.typography.screenTitle,
+            color = AuralisTheme.colors.contentPrimary,
+            modifier = Modifier.padding(bottom = spacing.xs),
+        )
         NowPlayingCard()
-        Text(stringResource(R.string.feature_settings_account), style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
+
+        SettingsCategoryCard(
+            icon = AuralisIcons.Home,
+            title = stringResource(R.string.feature_settings_account),
+            subtitle = stringResource(R.string.feature_settings_account_subtitle),
+            expanded = expandedSection == SettingsSection.Account,
+            onToggle = {
+                expandedSection = if (expandedSection == SettingsSection.Account) null else SettingsSection.Account
+            },
+        ) {
             AccountContent(state = state, onSignIn = onSignIn, onSignOut = viewModel::signOut)
         }
-        Text(stringResource(R.string.feature_settings_appearance), style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
+
+        SettingsCategoryCard(
+            icon = AuralisIcons.Settings,
+            title = stringResource(R.string.feature_settings_appearance),
+            subtitle = stringResource(R.string.feature_settings_appearance_subtitle),
+            expanded = expandedSection == SettingsSection.Appearance,
+            onToggle = {
+                expandedSection = if (expandedSection == SettingsSection.Appearance) null else SettingsSection.Appearance
+            },
+        ) {
             AppearanceContent()
         }
-        Text(stringResource(R.string.feature_settings_updates), style = AuralisTheme.typography.sectionTitle, color = AuralisTheme.colors.contentPrimary)
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            val update by viewModel.update.collectAsStateWithLifecycle()
+
+        SettingsCategoryCard(
+            icon = AuralisIcons.Download,
+            title = stringResource(R.string.feature_settings_updates),
+            subtitle = stringResource(R.string.feature_settings_updates_subtitle),
+            expanded = expandedSection == SettingsSection.Updates,
+            onToggle = {
+                expandedSection = if (expandedSection == SettingsSection.Updates) null else SettingsSection.Updates
+            },
+        ) {
             UpdatesContent(
                 installedVersion = viewModel.installedVersion,
                 update = update,
@@ -107,11 +148,105 @@ fun SettingsScreen(
                 onOpenWhatsNew = onOpenWhatsNew,
             )
         }
-        Text(
-            stringResource(R.string.feature_settings_privacy),
-            style = AuralisTheme.typography.bodySmall,
-            color = AuralisTheme.colors.contentTertiary,
-        )
+
+        SettingsCategoryCard(
+            icon = AuralisIcons.Saved,
+            title = stringResource(R.string.feature_settings_about),
+            subtitle = stringResource(R.string.feature_settings_about_subtitle),
+            expanded = expandedSection == SettingsSection.About,
+            onToggle = {
+                expandedSection = if (expandedSection == SettingsSection.About) null else SettingsSection.About
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Text(
+                    text = stringResource(R.string.feature_settings_installed_version, viewModel.installedVersion),
+                    style = AuralisTheme.typography.itemTitle,
+                    color = AuralisTheme.colors.contentPrimary,
+                )
+                Text(
+                    text = stringResource(R.string.feature_settings_privacy),
+                    style = AuralisTheme.typography.bodySmall,
+                    color = AuralisTheme.colors.contentSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val spacing = AuralisTheme.spacing
+    val colors = AuralisTheme.colors
+    val adaptive = AuralisTheme.adaptive
+
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AuralisTheme.shapes.extraLarge,
+        style = GlassStyle.Adaptive,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = spacing.lg, vertical = spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(adaptive.glassTint.copy(alpha = 0.28f))
+                        .border(1.dp, adaptive.glassHighlight.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = adaptive.glassHighlight,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = AuralisTheme.typography.itemTitle,
+                        color = colors.contentPrimary,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = AuralisTheme.typography.bodySmall,
+                        color = colors.contentSecondary,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) AuralisIcons.Collapse else AuralisIcons.Forward,
+                    contentDescription = null,
+                    tint = colors.contentSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = spacing.lg, end = spacing.lg, bottom = spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    HorizontalDivider(color = colors.borderSubtle)
+                    content()
+                }
+            }
+        }
     }
 }
 

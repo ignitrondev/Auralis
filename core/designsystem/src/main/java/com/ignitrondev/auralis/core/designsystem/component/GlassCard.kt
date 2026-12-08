@@ -30,16 +30,17 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shape = AuralisTheme.shapes.large
+    val shape = AuralisTheme.shapes.extraLarge
     val clickModifier = if (onClick != null) Modifier.pressScale(interactionSource) else Modifier
     GlassSurface(
         modifier = modifier.then(clickModifier),
         shape = shape,
+        style = GlassStyle.Adaptive,
     ) {
         val inner = if (onClick != null) {
             Modifier.clickable(
                 interactionSource = interactionSource,
-                indication = ripple(color = AuralisTheme.colors.contentPrimary),
+                indication = ripple(color = AuralisTheme.adaptive.glassHighlight),
                 role = Role.Button,
                 onClick = onClick,
             )

@@ -164,6 +164,7 @@ object OrbitersPaletteExtractor {
         var totalG = 0f
         var totalB = 0f
         var validCount = 0
+        var colorfulCount = 0
 
         for (pixel in pixels) {
             val alpha = (pixel ushr 24) and 0xFF
@@ -180,6 +181,7 @@ object OrbitersPaletteExtractor {
             val s = hsv[1]
             val v = hsv[2]
             if (v < 0.12f || v > 0.96f) continue
+            if (s >= 0.14f) colorfulCount++
             val bucket = ((hsv[0] / 360f) * HUE_BUCKETS).toInt().coerceIn(0, HUE_BUCKETS - 1)
             counts[bucket]++
             rSum[bucket] += r
@@ -189,7 +191,9 @@ object OrbitersPaletteExtractor {
             valSum[bucket] += v
         }
 
-        if (validCount == 0) return NeutralOrbitersColorScheme
+        if (validCount == 0 || colorfulCount.toFloat() / validCount < 0.03f) {
+            return NeutralOrbitersColorScheme
+        }
 
         var dominantBucket = -1
         var dominantScore = -1f

@@ -64,7 +64,7 @@ fun OrbitersAtmosphere(
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    scheme.dominant.copy(alpha = 0.52f * clampedIntensity),
+                    scheme.dominant.copy(alpha = 0.60f * clampedIntensity),
                     Color.Transparent,
                 ),
                 center = orb1Center,
@@ -79,11 +79,11 @@ fun OrbitersAtmosphere(
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    scheme.vibrant.copy(alpha = 0.24f * clampedIntensity),
+                    scheme.vibrant.copy(alpha = 0.34f * clampedIntensity),
                     Color.Transparent,
                 ),
                 center = orb2Center,
-                radius = radius * 0.86f,
+                radius = radius * 0.88f,
             ),
         )
 
@@ -94,11 +94,11 @@ fun OrbitersAtmosphere(
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    scheme.secondary.copy(alpha = 0.34f * clampedIntensity),
+                    scheme.secondary.copy(alpha = 0.42f * clampedIntensity),
                     Color.Transparent,
                 ),
                 center = orb3Center,
-                radius = radius * 0.92f,
+                radius = radius * 0.94f,
             ),
         )
 

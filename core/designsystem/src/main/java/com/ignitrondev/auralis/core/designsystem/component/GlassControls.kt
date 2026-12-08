@@ -46,15 +46,15 @@ fun GlassChip(
     val interactionSource = remember { MutableInteractionSource() }
     val bgColor by animateColorAsState(
         targetValue = if (selected) {
-            adaptive.vibrant.copy(alpha = 0.28f).compositeOver(colors.selection)
+            adaptive.vibrant.copy(alpha = 0.40f).compositeOver(adaptive.dominant.copy(alpha = 0.32f))
         } else {
-            colors.selection
+            adaptive.dominant.copy(alpha = 0.22f).compositeOver(adaptive.background.copy(alpha = 0.42f))
         },
         animationSpec = AuralisTheme.motion.fade(),
         label = "chipBg",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (selected) adaptive.glassHighlight.copy(alpha = 0.7f) else colors.borderSubtle,
+        targetValue = if (selected) adaptive.glassHighlight.copy(alpha = 0.78f) else adaptive.glassHighlight.copy(alpha = 0.26f),
         animationSpec = AuralisTheme.motion.fade(),
         label = "chipBorder",
     )
@@ -116,7 +116,7 @@ fun <T> GlassSegmentedControl(
                 val interactionSource = remember { MutableInteractionSource() }
                 val fillColor by animateColorAsState(
                     targetValue = if (isSelected) {
-                        adaptive.vibrant.copy(alpha = 0.26f).compositeOver(colors.selection)
+                        adaptive.vibrant.copy(alpha = 0.40f).compositeOver(adaptive.dominant.copy(alpha = 0.28f))
                     } else {
                         Color.Transparent
                     },
@@ -175,7 +175,11 @@ fun GlassSwitch(
     val colors = AuralisTheme.colors
     val adaptive = AuralisTheme.adaptive
     val trackColor by animateColorAsState(
-        targetValue = if (checked) adaptive.vibrant.copy(alpha = 0.65f) else colors.selection,
+        targetValue = if (checked) {
+            adaptive.vibrant.copy(alpha = 0.68f)
+        } else {
+            adaptive.dominant.copy(alpha = 0.26f).compositeOver(adaptive.background.copy(alpha = 0.45f))
+        },
         animationSpec = AuralisTheme.motion.fade(),
         label = "switchTrack",
     )
@@ -193,7 +197,7 @@ fun GlassSwitch(
             .background(trackColor)
             .border(
                 1.dp,
-                if (checked) adaptive.glassHighlight.copy(alpha = 0.65f) else colors.borderSubtle,
+                if (checked) adaptive.glassHighlight.copy(alpha = 0.72f) else adaptive.glassHighlight.copy(alpha = 0.28f),
                 AuralisTheme.shapes.capsule,
             )
             .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) },
