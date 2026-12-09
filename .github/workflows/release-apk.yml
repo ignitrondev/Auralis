@@ -187,7 +187,7 @@ jobs:
           mkdir -p release-assets
           cp desktop-rust/target/release/orbiters.exe "release-assets/Orbiters-$RELEASE_TAG-windows-x64.exe"
           iscc_bin="$(command -v iscc || echo "/c/Program Files (x86)/Inno Setup 6/ISCC.exe")"
-          "$iscc_bin" "/DMyAppVersion=$version" desktop-rust/installer/orbiters.iss
+          MSYS_NO_PATHCONV=1 "$iscc_bin" "/DMyAppVersion=$version" desktop-rust/installer/orbiters.iss
           cp desktop-rust/installer/output/Orbiters-setup.exe "release-assets/Orbiters-$RELEASE_TAG-windows-setup.exe"
 
       - name: Attach Windows assets to release
