@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 orbiters-core = { path = "../orbiters-core" }
-iced = { version = "0.14.0", features = ["tokio", "image", "canvas"] }
+iced = { version = "0.14.0", features = ["tokio", "image", "canvas", "svg"] }
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "mp4", "mp3"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

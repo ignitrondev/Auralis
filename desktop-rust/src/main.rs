@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod icons;
 mod theme;
 
 use audio::AudioEngine;
@@ -22,7 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use theme::{
     accent_pill_button, extract_palette_from_bytes, glass_card, glass_panel, glass_slider_style,
-    search_input_style, with_alpha, AtmosphereCanvas, DEFAULT_ACCENT, DEFAULT_SECONDARY,
+    search_input_style, with_alpha, AtmosphereCanvas, DEFAULT_ACCENT, DEFAULT_SECONDARY, OBSIDIAN,
     TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
@@ -590,23 +591,44 @@ impl OrbitersApp {
 
     fn view_sidebar(&self) -> Element<'_, Message> {
         let is_search = matches!(self.current_screen(), Screen::Search);
-        let brand = column![
-            text("Orbiters").size(22).color(TEXT_PRIMARY),
-            text("Native Liquid Glass").size(11).color(TEXT_SECONDARY),
+        let brand = row![
+            container(icons::orbiters_mark(24.0, self.accent))
+                .padding(8)
+                .style(glass_panel(self.accent, 14.0)),
+            column![
+                text("Orbiters").size(20).color(TEXT_PRIMARY),
+                text("Native Liquid Glass").size(11).color(TEXT_SECONDARY),
+            ]
+            .spacing(2),
         ]
-        .spacing(2);
+        .spacing(12)
+        .align_y(Alignment::Center);
 
-        let home_btn = button(text("Home").size(14))
-            .width(Length::Fill)
-            .padding(Padding::from([11, 14]))
-            .style(glass_card(!is_search, self.accent, 14.0))
-            .on_press(Message::GoHome);
+        let home_btn = button(
+            row![
+                icons::home(18.0, if !is_search { self.accent } else { TEXT_SECONDARY }),
+                text("Home").size(14),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding(Padding::from([11, 14]))
+        .style(glass_card(!is_search, self.accent, 14.0))
+        .on_press(Message::GoHome);
 
-        let search_btn = button(text("Search").size(14))
-            .width(Length::Fill)
-            .padding(Padding::from([11, 14]))
-            .style(glass_card(is_search, self.accent, 14.0))
-            .on_press(Message::GoSearch);
+        let search_btn = button(
+            row![
+                icons::search(18.0, if is_search { self.accent } else { TEXT_SECONDARY }),
+                text("Search").size(14),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding(Padding::from([11, 14]))
+        .style(glass_card(is_search, self.accent, 14.0))
+        .on_press(Message::GoSearch);
 
         let bottom_block: Element<'_, Message> = if let Some(track) = &self.current_track {
             let mut card = column![].spacing(8);
@@ -663,11 +685,16 @@ impl OrbitersApp {
             .style(search_input_style(self.accent))
             .width(Length::Fill);
 
-        let mut bar_row = row![input].spacing(10).align_y(Alignment::Center);
+        let mut bar_row = row![
+            icons::search(18.0, TEXT_SECONDARY),
+            input,
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
         if !self.search_query.is_empty() {
             bar_row = bar_row.push(
-                button(text("×").size(16))
-                    .padding(Padding::from([4, 10]))
+                button(icons::close(16.0, TEXT_SECONDARY))
+                    .padding(Padding::from([6, 8]))
                     .style(glass_card(false, self.accent, 999.0))
                     .on_press(Message::ClearSearch),
             );
@@ -937,10 +964,14 @@ impl OrbitersApp {
         artwork_url: Option<&'a str>,
         play_msg: Option<Message>,
     ) -> Element<'a, Message> {
-        let back_btn = button(text("← Back").size(12))
-            .padding(Padding::from([6, 14]))
-            .style(glass_card(false, self.accent, 999.0))
-            .on_press(Message::GoBack);
+        let back_btn = button(
+            row![icons::back(16.0, TEXT_PRIMARY), text("Back").size(12)]
+                .spacing(6)
+                .align_y(Alignment::Center),
+        )
+        .padding(Padding::from([6, 14]))
+        .style(glass_card(false, self.accent, 999.0))
+        .on_press(Message::GoBack);
 
         let art = self.view_artwork_box(artwork_url, 128.0);
         let mut info = column![text(title).size(26).color(TEXT_PRIMARY)].spacing(6);
@@ -953,10 +984,14 @@ impl OrbitersApp {
         }
         if let Some(msg) = play_msg {
             info = info.push(Space::new().height(4)).push(
-                button(text("▶  Play").size(13))
-                    .padding(Padding::from([9, 20]))
-                    .style(accent_pill_button(self.accent))
-                    .on_press(msg),
+                button(
+                    row![icons::play(16.0, OBSIDIAN), text("Play").size(13)]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                )
+                .padding(Padding::from([9, 18]))
+                .style(accent_pill_button(self.accent))
+                .on_press(msg),
             );
         }
 
@@ -1033,10 +1068,13 @@ impl OrbitersApp {
 
     fn view_track_row<'a>(&'a self, index: usize, track: &'a Track, queue: &[Track]) -> Element<'a, Message> {
         let selected = self.current_track.as_ref().map(|t| &t.id) == Some(&track.id);
-        let idx_label = if selected && self.is_playing {
-            String::from("♫")
+        let idx_widget: Element<'a, Message> = if selected && self.is_playing {
+            icons::eq(16.0, self.accent)
         } else {
-            index.to_string()
+            text(index.to_string())
+                .size(12)
+                .color(if selected { self.accent } else { TEXT_SECONDARY })
+                .into()
         };
 
         let subtitle = match &track.album {
@@ -1052,7 +1090,7 @@ impl OrbitersApp {
             .unwrap_or_default();
 
         let content = row![
-            container(text(idx_label).size(12).color(if selected { self.accent } else { TEXT_SECONDARY }))
+            container(idx_widget)
                 .width(24)
                 .center_x(24),
             self.view_artwork_box(track.artwork_url.as_deref(), 42.0),
@@ -1095,29 +1133,29 @@ impl OrbitersApp {
         .spacing(12)
         .align_y(Alignment::Center);
 
-        let play_label = if self.is_buffering {
-            "…"
+        let play_widget: Element<'_, Message> = if self.is_buffering {
+            text("…").size(16).color(OBSIDIAN).into()
         } else if self.is_playing {
-            "❚❚"
+            icons::pause(20.0, OBSIDIAN)
         } else {
-            "▶"
+            icons::play(20.0, OBSIDIAN)
         };
 
         let controls = row![
-            button(text("⏮").size(15))
-                .padding(Padding::from([7, 11]))
+            button(icons::prev(18.0, TEXT_PRIMARY))
+                .padding(9)
                 .style(glass_card(false, self.accent, 999.0))
                 .on_press(Message::PlayPrev),
-            button(text(play_label).size(15))
-                .padding(Padding::from([9, 16]))
+            button(play_widget)
+                .padding(11)
                 .style(accent_pill_button(self.accent))
                 .on_press(Message::TogglePlay),
-            button(text("⏭").size(15))
-                .padding(Padding::from([7, 11]))
+            button(icons::next(18.0, TEXT_PRIMARY))
+                .padding(9)
                 .style(glass_card(false, self.accent, 999.0))
                 .on_press(Message::PlayNext),
         ]
-        .spacing(10)
+        .spacing(12)
         .align_y(Alignment::Center);
 
         let progress = if self.duration_ms > 0 {
@@ -1143,10 +1181,14 @@ impl OrbitersApp {
             .align_x(Alignment::Center)
             .width(Length::Fill);
 
-        let vol_icon = if self.volume <= 0.01 { "🔇" } else { "🔊" };
+        let vol_widget = if self.volume <= 0.01 {
+            icons::volume_off(18.0, TEXT_SECONDARY)
+        } else {
+            icons::volume_up(18.0, TEXT_SECONDARY)
+        };
         let right = row![
-            button(text(vol_icon).size(14))
-                .padding(Padding::from([5, 8]))
+            button(vol_widget)
+                .padding(7)
                 .style(glass_card(false, self.accent, 999.0))
                 .on_press(Message::ToggleMute),
             slider(0.0..=1.0, self.volume, Message::VolumeChanged)
@@ -1172,8 +1214,8 @@ impl OrbitersApp {
         container(
             row![
                 text(err).size(13).color(Color::from_rgb(1.0, 0.85, 0.88)).width(Length::Fill),
-                button(text("×").size(15))
-                    .padding(Padding::from([2, 8]))
+                button(icons::close(15.0, Color::from_rgb(1.0, 0.85, 0.88)))
+                    .padding(6)
                     .style(glass_card(false, self.accent, 999.0))
                     .on_press(Message::DismissError),
             ]
@@ -1202,7 +1244,7 @@ impl OrbitersApp {
                 .content_fit(iced::ContentFit::Cover)
                 .into()
         } else {
-            container(text("♪").size(size * 0.36).color(with_alpha(self.accent, 0.75)))
+            container(icons::note(size * 0.40, with_alpha(self.accent, 0.75)))
                 .width(size)
                 .height(size)
                 .center_x(size)
