@@ -101,9 +101,17 @@ jobs:
             exit 1
           fi
           version_name="${RELEASE_TAG#v}"
-          ./gradlew :app:assembleRelease \
-            -PauralisVersionName="$version_name" \
-            -PauralisVersionCode="$GITHUB_RUN_NUMBER"
+          for attempt in 1 2 3 4; do
+            if ./gradlew :app:assembleRelease \
+              -PauralisVersionName="$version_name" \
+              -PauralisVersionCode="$GITHUB_RUN_NUMBER"; then
+              break
+            fi
+            if [[ "$attempt" -eq 4 ]]; then
+              exit 1
+            fi
+            sleep $((attempt * 20))
+          done
           mkdir -p release-assets
           apk_path="app/build/outputs/apk/release/app-release.apk"
           sdk_path="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path is missing}}"
