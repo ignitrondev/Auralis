@@ -1212,6 +1212,7 @@ dependencies = [
  "reqwest",
  "rquickjs-sys",
  "rustypipe",
+ "serde_json",
  "thiserror",
  "tokio",
  "uniffi",

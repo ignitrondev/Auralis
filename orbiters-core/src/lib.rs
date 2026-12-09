@@ -343,6 +343,10 @@ impl OrbitersCoreClient {
         track_id: String,
         prefer_mp4: bool,
     ) -> Result<CoreStream, CoreError> {
+        if let Ok((stream, _)) = self.resolve_android_vr_stream(&track_id, prefer_mp4).await {
+            return Ok(stream);
+        }
+
         let player = self
             .rp
             .query()
@@ -384,6 +388,23 @@ impl OrbitersCoreClient {
     }
 
     pub async fn fetch_audio_bytes(&self, track_id: String) -> Result<CoreAudioData, CoreError> {
+        let mut last_err = match self.resolve_android_vr_stream(&track_id, true).await {
+            Ok((stream, ua)) => {
+                let expected = stream.content_length_bytes.unwrap_or(0);
+                match self.download_stream_bytes(&stream.url, &ua, expected).await {
+                    Ok(bytes) if !bytes.is_empty() => {
+                        return Ok(CoreAudioData {
+                            bytes,
+                            duration_ms: stream.duration_ms,
+                        });
+                    }
+                    Ok(_) => String::from("Empty audio stream returned."),
+                    Err(e) => e,
+                }
+            }
+            Err(e) => e,
+        };
+
         let q = self.rp.query();
         let clients = [
             ClientType::Ios,
@@ -391,7 +412,6 @@ impl OrbitersCoreClient {
             ClientType::Android,
             ClientType::Desktop,
         ];
-        let mut last_err = String::from("No playable audio stream returned for this track.");
 
         for ctype in clients {
             let player = match q.player_from_client(&track_id, ctype).await {
@@ -455,7 +475,143 @@ impl OrbitersCoreClient {
     }
 }
 
+const ANDROID_VR_UA: &str = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+const ANDROID_VR_VERSION: &str = "1.65.10";
+
 impl OrbitersCoreClient {
+    async fn resolve_android_vr_stream(
+        &self,
+        track_id: &str,
+        prefer_mp4: bool,
+    ) -> Result<(CoreStream, String), String> {
+        let body = serde_json::json!({
+            "videoId": track_id,
+            "context": {
+                "client": {
+                    "clientName": "ANDROID_VR",
+                    "clientVersion": ANDROID_VR_VERSION,
+                    "deviceMake": "Oculus",
+                    "deviceModel": "Quest 3",
+                    "androidSdkVersion": 32,
+                    "osName": "Android",
+                    "osVersion": "12L",
+                    "hl": "en",
+                    "gl": "US"
+                }
+            },
+            "contentCheckOk": true,
+            "racyCheckOk": true
+        });
+
+        let resp = self
+            .http
+            .post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false")
+            .header(reqwest::header::USER_AGENT, ANDROID_VR_UA)
+            .header("X-YouTube-Client-Name", "28")
+            .header("X-YouTube-Client-Version", ANDROID_VR_VERSION)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("Player request failed: {e}"))?;
+
+        if !resp.status().is_success() {
+            return Err(format!("Player API returned HTTP {}", resp.status().as_u16()));
+        }
+
+        let root: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Invalid player response: {e}"))?;
+
+        let status = root
+            .pointer("/playabilityStatus/status")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if status != "OK" {
+            let reason = root
+                .pointer("/playabilityStatus/reason")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Track unavailable");
+            return Err(reason.to_string());
+        }
+
+        let formats = root
+            .pointer("/streamingData/adaptiveFormats")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| String::from("No adaptive formats in player response"))?;
+
+        let mut candidates: Vec<&serde_json::Value> = formats
+            .iter()
+            .filter(|f| {
+                let mime = f.get("mimeType").and_then(|m| m.as_str()).unwrap_or("");
+                let has_url = f.get("url").and_then(|u| u.as_str()).is_some();
+                if !has_url || !mime.starts_with("audio/") {
+                    return false;
+                }
+                if prefer_mp4 {
+                    mime.contains("audio/mp4")
+                } else {
+                    true
+                }
+            })
+            .collect();
+
+        if candidates.is_empty() && prefer_mp4 {
+            candidates = formats
+                .iter()
+                .filter(|f| {
+                    let mime = f.get("mimeType").and_then(|m| m.as_str()).unwrap_or("");
+                    mime.starts_with("audio/") && f.get("url").and_then(|u| u.as_str()).is_some()
+                })
+                .collect();
+        }
+
+        candidates.sort_by_key(|f| {
+            std::cmp::Reverse(f.get("bitrate").and_then(|b| b.as_u64()).unwrap_or(0))
+        });
+
+        let chosen = candidates
+            .into_iter()
+            .next()
+            .ok_or_else(|| String::from("No direct audio stream found"))?;
+
+        let url = chosen
+            .get("url")
+            .and_then(|u| u.as_str())
+            .ok_or_else(|| String::from("Missing stream URL"))?
+            .to_string();
+        let mime_type = chosen
+            .get("mimeType")
+            .and_then(|m| m.as_str())
+            .unwrap_or("audio/mp4")
+            .to_string();
+        let content_length_bytes = chosen
+            .get("contentLength")
+            .and_then(|c| c.as_str())
+            .and_then(|s| s.parse::<u64>().ok())
+            .or_else(|| chosen.get("contentLength").and_then(|c| c.as_u64()));
+        let duration_ms = chosen
+            .get("approxDurationMs")
+            .and_then(|d| d.as_str())
+            .and_then(|s| s.parse::<u64>().ok())
+            .or_else(|| chosen.get("approxDurationMs").and_then(|d| d.as_u64()));
+        let loudness_db = root
+            .pointer("/playerConfig/audioConfig/loudnessDb")
+            .and_then(|v| v.as_f64());
+
+        Ok((
+            CoreStream {
+                track_id: track_id.to_string(),
+                url,
+                mime_type,
+                content_length_bytes,
+                duration_ms,
+                loudness_db,
+            },
+            ANDROID_VR_UA.to_string(),
+        ))
+    }
+
     async fn download_stream_bytes(
         &self,
         url: &str,

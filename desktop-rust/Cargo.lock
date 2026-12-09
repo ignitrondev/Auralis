@@ -3660,6 +3660,7 @@ dependencies = [
  "reqwest",
  "rquickjs-sys",
  "rustypipe",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "uniffi",

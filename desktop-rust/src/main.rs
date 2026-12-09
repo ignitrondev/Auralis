@@ -22,9 +22,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use theme::{
-    accent_pill_button, extract_palette_from_bytes, glass_card, glass_panel, glass_slider_style,
-    search_input_style, with_alpha, AtmosphereCanvas, DEFAULT_ACCENT, DEFAULT_SECONDARY, OBSIDIAN,
-    TEXT_PRIMARY, TEXT_SECONDARY,
+    accent_pill_button, colors_close, extract_palette_from_bytes, glass_card, glass_panel,
+    glass_slider_style, lerp_color, search_input_style, with_alpha, AtmosphereCanvas,
+    DEFAULT_ACCENT, DEFAULT_SECONDARY, OBSIDIAN, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 pub fn main() -> iced::Result {
@@ -70,7 +70,9 @@ enum Message {
     SeekChanged(f32),
     VolumeChanged(f32),
     ToggleMute,
+    ToggleReducedMotion,
     Tick,
+    AnimTick,
     ImageLoaded(String, Result<Vec<u8>, String>),
     DismissError,
 }
@@ -97,6 +99,10 @@ struct OrbitersApp {
     volume: f32,
     accent: Color,
     secondary: Color,
+    target_accent: Color,
+    target_secondary: Color,
+    anim_phase: f32,
+    reduced_motion: bool,
     images: HashMap<String, image::Handle>,
     inflight_images: HashSet<String>,
 }
@@ -130,6 +136,10 @@ impl OrbitersApp {
             volume: 0.85,
             accent: DEFAULT_ACCENT,
             secondary: DEFAULT_SECONDARY,
+            target_accent: DEFAULT_ACCENT,
+            target_secondary: DEFAULT_SECONDARY,
+            anim_phase: 0.4,
+            reduced_motion: false,
             images: HashMap::new(),
             inflight_images: HashSet::new(),
         };
@@ -143,11 +153,16 @@ impl OrbitersApp {
     }
 
     fn subscription(&self) -> Subscription<Message> {
+        let mut subs = Vec::new();
         if self.is_playing || self.is_buffering {
-            iced::time::every(Duration::from_millis(300)).map(|_| Message::Tick)
-        } else {
-            Subscription::none()
+            subs.push(iced::time::every(Duration::from_millis(300)).map(|_| Message::Tick));
         }
+        let color_animating = !colors_close(self.accent, self.target_accent)
+            || !colors_close(self.secondary, self.target_secondary);
+        if !self.reduced_motion && (color_animating || self.is_playing) {
+            subs.push(iced::time::every(Duration::from_millis(33)).map(|_| Message::AnimTick));
+        }
+        Subscription::batch(subs)
     }
 
     fn fetch_home(&mut self, mood: Option<Mood>) -> Task<Message> {
@@ -517,6 +532,24 @@ impl OrbitersApp {
                 self.audio.set_volume(self.volume);
                 Task::none()
             }
+            Message::ToggleReducedMotion => {
+                self.reduced_motion = !self.reduced_motion;
+                if self.reduced_motion {
+                    self.accent = self.target_accent;
+                    self.secondary = self.target_secondary;
+                }
+                Task::none()
+            }
+            Message::AnimTick => {
+                if !self.reduced_motion {
+                    self.accent = lerp_color(self.accent, self.target_accent, 0.08);
+                    self.secondary = lerp_color(self.secondary, self.target_secondary, 0.08);
+                    if self.is_playing {
+                        self.anim_phase = (self.anim_phase + 0.018) % std::f32::consts::TAU;
+                    }
+                }
+                Task::none()
+            }
             Message::Tick => {
                 let snap = self.audio.snapshot();
                 self.is_playing = snap.is_playing;
@@ -537,8 +570,12 @@ impl OrbitersApp {
                 if let Ok(bytes) = res {
                     if self.current_track.as_ref().and_then(|t| t.artwork_url.as_deref()) == Some(url.as_str()) {
                         if let Some((a, s)) = extract_palette_from_bytes(&bytes) {
-                            self.accent = a;
-                            self.secondary = s;
+                            self.target_accent = a;
+                            self.target_secondary = s;
+                            if self.reduced_motion {
+                                self.accent = a;
+                                self.secondary = s;
+                            }
                         }
                     }
                     if self.images.len() > 140 {
@@ -559,6 +596,7 @@ impl OrbitersApp {
         let atmosphere = canvas(AtmosphereCanvas {
             accent: self.accent,
             secondary: self.secondary,
+            phase: self.anim_phase,
         })
         .width(Length::Fill)
         .height(Length::Fill);
@@ -657,6 +695,31 @@ impl OrbitersApp {
             .into()
         };
 
+        let motion_label = if self.reduced_motion {
+            "Reduced motion"
+        } else {
+            "Animations: On"
+        };
+        let motion_btn = button(
+            row![
+                icons::motion(
+                    16.0,
+                    if self.reduced_motion {
+                        TEXT_SECONDARY
+                    } else {
+                        self.accent
+                    },
+                ),
+                text(motion_label).size(12),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding(Padding::from([9, 12]))
+        .style(glass_card(!self.reduced_motion, self.accent, 14.0))
+        .on_press(Message::ToggleReducedMotion);
+
         let content = column![
             brand,
             Space::new().height(20),
@@ -664,6 +727,7 @@ impl OrbitersApp {
             search_btn,
             Space::new().height(Length::Fill),
             bottom_block,
+            motion_btn,
         ]
         .spacing(10)
         .padding(18)

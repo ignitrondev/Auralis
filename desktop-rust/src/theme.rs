@@ -1,13 +1,11 @@
-use iced::gradient;
 use iced::mouse;
-use iced::widget::canvas::{self, Frame, Geometry, Path};
+use iced::widget::canvas::{self, Frame, Geometry};
 use iced::widget::{button, container, slider, text_input};
-use iced::{Background, Border, Color, Point, Radians, Rectangle, Renderer, Shadow, Theme, Vector};
-use std::f32::consts::FRAC_PI_4;
+use iced::{Background, Border, Color, Point, Rectangle, Renderer, Shadow, Theme, Vector};
 
-pub const OBSIDIAN: Color = Color::from_rgb(0.027, 0.035, 0.059);
-pub const TEXT_PRIMARY: Color = Color::from_rgb(0.961, 0.969, 0.984);
-pub const TEXT_SECONDARY: Color = Color::from_rgb(0.627, 0.659, 0.729);
+pub const OBSIDIAN: Color = Color::from_rgb(0.039, 0.043, 0.055);
+pub const TEXT_PRIMARY: Color = Color::from_rgb(0.957, 0.965, 0.980);
+pub const TEXT_SECONDARY: Color = Color::from_rgb(0.620, 0.651, 0.710);
 pub const DEFAULT_ACCENT: Color = Color::from_rgb(0.725, 0.949, 0.867);
 pub const DEFAULT_SECONDARY: Color = Color::from_rgb(0.365, 0.490, 0.949);
 
@@ -15,23 +13,39 @@ pub fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }
 }
 
+pub fn lerp_color(a: Color, b: Color, t: f32) -> Color {
+    let k = t.clamp(0.0, 1.0);
+    Color {
+        r: a.r + (b.r - a.r) * k,
+        g: a.g + (b.g - a.g) * k,
+        b: a.b + (b.b - a.b) * k,
+        a: a.a + (b.a - a.a) * k,
+    }
+}
+
+pub fn colors_close(a: Color, b: Color) -> bool {
+    (a.r - b.r).abs() < 0.004 && (a.g - b.g).abs() < 0.004 && (a.b - b.b).abs() < 0.004
+}
+
 pub fn glass_panel(accent: Color, radius: f32) -> impl Fn(&Theme) -> container::Style {
     move |_| {
-        let grad = gradient::Linear::new(Radians(FRAC_PI_4))
-            .add_stop(0.0, Color::from_rgba(0.11, 0.13, 0.19, 0.78))
-            .add_stop(0.55, with_alpha(accent, 0.09))
-            .add_stop(1.0, Color::from_rgba(0.05, 0.07, 0.11, 0.84));
+        let tint = Color::from_rgba(
+            0.06 + accent.r * 0.04,
+            0.065 + accent.g * 0.04,
+            0.08 + accent.b * 0.04,
+            0.76,
+        );
         container::Style {
-            background: Some(Background::Gradient(grad.into())),
+            background: Some(Background::Color(tint)),
             border: Border {
-                color: Color::from_rgba(1.0, 1.0, 1.0, 0.18),
+                color: Color::from_rgba(1.0, 1.0, 1.0, 0.11),
                 width: 1.0,
                 radius: radius.into(),
             },
             shadow: Shadow {
-                color: Color::from_rgba(0.0, 0.0, 0.0, 0.35),
-                offset: Vector::new(0.0, 10.0),
-                blur_radius: 26.0,
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.24),
+                offset: Vector::new(0.0, 8.0),
+                blur_radius: 20.0,
             },
             text_color: Some(TEXT_PRIMARY),
             ..Default::default()
@@ -39,22 +53,26 @@ pub fn glass_panel(accent: Color, radius: f32) -> impl Fn(&Theme) -> container::
     }
 }
 
-pub fn glass_card(selected: bool, accent: Color, radius: f32) -> impl Fn(&Theme, button::Status) -> button::Style {
+pub fn glass_card(
+    selected: bool,
+    accent: Color,
+    radius: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         let bg = if selected {
-            with_alpha(accent, 0.22)
+            with_alpha(accent, 0.18)
         } else if hovered {
-            Color::from_rgba(1.0, 1.0, 1.0, 0.11)
+            Color::from_rgba(1.0, 1.0, 1.0, 0.09)
         } else {
-            Color::from_rgba(1.0, 1.0, 1.0, 0.05)
+            Color::from_rgba(1.0, 1.0, 1.0, 0.035)
         };
         let border_color = if selected {
-            with_alpha(accent, 0.50)
+            with_alpha(accent, 0.44)
         } else if hovered {
-            Color::from_rgba(1.0, 1.0, 1.0, 0.28)
+            Color::from_rgba(1.0, 1.0, 1.0, 0.20)
         } else {
-            Color::from_rgba(1.0, 1.0, 1.0, 0.11)
+            Color::from_rgba(1.0, 1.0, 1.0, 0.08)
         };
         button::Style {
             background: Some(Background::Color(bg)),
@@ -73,15 +91,15 @@ pub fn glass_card(selected: bool, accent: Color, radius: f32) -> impl Fn(&Theme,
 pub fn accent_pill_button(accent: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let alpha = match status {
-            button::Status::Pressed => 0.78,
+            button::Status::Pressed => 0.80,
             button::Status::Hovered => 1.0,
-            _ => 0.90,
+            _ => 0.92,
         };
         button::Style {
             background: Some(Background::Color(with_alpha(accent, alpha))),
             text_color: OBSIDIAN,
             border: Border {
-                color: Color::from_rgba(1.0, 1.0, 1.0, 0.55),
+                color: Color::from_rgba(1.0, 1.0, 1.0, 0.40),
                 width: 1.0,
                 radius: 999.0.into(),
             },
@@ -98,7 +116,7 @@ pub fn search_input_style(accent: Color) -> impl Fn(&Theme, text_input::Status) 
             background: Background::Color(Color::TRANSPARENT),
             border: Border {
                 color: if focused {
-                    with_alpha(accent, 0.45)
+                    with_alpha(accent, 0.35)
                 } else {
                     Color::TRANSPARENT
                 },
@@ -108,7 +126,7 @@ pub fn search_input_style(accent: Color) -> impl Fn(&Theme, text_input::Status) 
             icon: TEXT_SECONDARY,
             placeholder: TEXT_SECONDARY,
             value: TEXT_PRIMARY,
-            selection: with_alpha(accent, 0.35),
+            selection: with_alpha(accent, 0.32),
         }
     }
 }
@@ -122,16 +140,16 @@ pub fn glass_slider_style(accent: Color) -> impl Fn(&Theme, slider::Status) -> s
                     Background::Color(with_alpha(accent, 0.90)),
                     Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.14)),
                 ),
-                width: 5.0,
+                width: 4.5,
                 border: Border {
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.16),
-                    width: 0.5,
+                    color: Color::TRANSPARENT,
+                    width: 0.0,
                     radius: 999.0.into(),
                 },
             },
             handle: slider::Handle {
                 shape: slider::HandleShape::Circle {
-                    radius: if active { 7.0 } else { 5.5 },
+                    radius: if active { 6.5 } else { 5.0 },
                 },
                 background: Background::Color(TEXT_PRIMARY),
                 border_width: 1.5,
@@ -144,6 +162,7 @@ pub fn glass_slider_style(accent: Color) -> impl Fn(&Theme, slider::Status) -> s
 pub struct AtmosphereCanvas {
     pub accent: Color,
     pub secondary: Color,
+    pub phase: f32,
 }
 
 impl<Message> canvas::Program<Message> for AtmosphereCanvas {
@@ -161,27 +180,29 @@ impl<Message> canvas::Program<Message> for AtmosphereCanvas {
         let w = bounds.width;
         let h = bounds.height;
 
-        frame.fill_rectangle(Point::ORIGIN, bounds.size(), OBSIDIAN);
+        let drift_x = self.phase.cos() * 0.12;
+        let drift_y = self.phase.sin() * 0.08;
 
-        let top_right = Point::new(w * 0.84, h * 0.14);
-        let r1 = w.min(h) * 0.58;
-        for step in (1..=6).rev() {
-            let frac = step as f32 / 6.0;
-            let alpha = (1.0 - frac) * 0.09 + 0.025;
-            frame.fill(&Path::circle(top_right, r1 * frac), with_alpha(self.accent, alpha));
-        }
+        let start = Point::new(w * (0.15 + drift_x), h * (0.0 + drift_y).max(0.0));
+        let end = Point::new(w * (0.85 - drift_x), h);
 
-        let bottom_left = Point::new(w * 0.15, h * 0.86);
-        let r2 = w.min(h) * 0.54;
-        for step in (1..=6).rev() {
-            let frac = step as f32 / 6.0;
-            let alpha = (1.0 - frac) * 0.08 + 0.02;
-            frame.fill(
-                &Path::circle(bottom_left, r2 * frac),
-                with_alpha(self.secondary, alpha),
-            );
-        }
+        let top_tint = Color::from_rgb(
+            OBSIDIAN.r + self.accent.r * 0.16,
+            OBSIDIAN.g + self.accent.g * 0.16,
+            OBSIDIAN.b + self.accent.b * 0.16,
+        );
+        let mid_tint = Color::from_rgb(
+            OBSIDIAN.r + self.secondary.r * 0.07,
+            OBSIDIAN.g + self.secondary.g * 0.07,
+            OBSIDIAN.b + self.secondary.b * 0.07,
+        );
 
+        let grad = canvas::gradient::Linear::new(start, end)
+            .add_stop(0.0, top_tint)
+            .add_stop(0.52, mid_tint)
+            .add_stop(1.0, OBSIDIAN);
+
+        frame.fill_rectangle(Point::ORIGIN, bounds.size(), grad);
         vec![frame.into_geometry()]
     }
 }

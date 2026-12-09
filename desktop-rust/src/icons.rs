@@ -14,6 +14,7 @@ const SVG_VOLUME_OFF: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBo
 const SVG_EQ: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="white" d="M7 18h2V6H7zm4 4h2V2h-2zm-8-8h2v-4H3zm12 4h2V6h-2zm4-8v4h2v-4z"/></svg>"#;
 const SVG_NOTE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="white" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg>"#;
 const SVG_ORBITERS: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g fill="none" stroke="white" stroke-width="5"><ellipse cx="50" cy="50" rx="38" ry="14" transform="rotate(35 50 50)"/><ellipse cx="50" cy="50" rx="38" ry="14" transform="rotate(-35 50 50)"/><path d="M44 47v6M50 43v14M56 46v8" stroke-width="6" stroke-linecap="round"/></g><circle cx="76" cy="27" r="4.5" fill="white"/></svg>"#;
+const SVG_MOTION: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="white" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>"#;
 
 fn render<'a, Message: 'a>(bytes: &'static [u8], size: f32, color: Color) -> Element<'a, Message> {
     svg(svg::Handle::from_memory(bytes))
@@ -73,4 +74,8 @@ pub fn note<'a, Message: 'a>(size: f32, color: Color) -> Element<'a, Message> {
 
 pub fn orbiters_mark<'a, Message: 'a>(size: f32, color: Color) -> Element<'a, Message> {
     render(SVG_ORBITERS, size, color)
+}
+
+pub fn motion<'a, Message: 'a>(size: f32, color: Color) -> Element<'a, Message> {
+    render(SVG_MOTION, size, color)
 }
