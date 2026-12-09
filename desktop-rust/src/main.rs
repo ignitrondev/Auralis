@@ -3,13 +3,14 @@
 mod audio;
 mod icons;
 mod theme;
+mod tray;
 
 use audio::AudioEngine;
 use iced::widget::{
     button, canvas, column, container, image, row, scrollable, slider, stack, text, text_input,
     Space,
 };
-use iced::{Alignment, Border, Color, Element, Length, Padding, Size, Subscription, Task, Theme};
+use iced::{window, Alignment, Border, Color, Element, Length, Padding, Size, Subscription, Task, Theme};
 use orbiters_core::model::{
     CoreAlbum as Album, CoreAlbumDetail as AlbumDetail, CoreArtist as Artist,
     CoreArtistDetail as ArtistDetail, CoreCatalogItem as CatalogItem,
@@ -33,6 +34,7 @@ pub fn main() -> iced::Result {
         .theme(|_: &OrbitersApp| Theme::Dark)
         .subscription(OrbitersApp::subscription)
         .window_size(Size::new(1180.0, 760.0))
+        .exit_on_close_request(false)
         .run()
 }
 
@@ -71,6 +73,10 @@ enum Message {
     VolumeChanged(f32),
     ToggleMute,
     ToggleReducedMotion,
+    ToggleStayInBackground,
+    WindowCloseRequested(window::Id),
+    PollTray,
+    RestoreWindow(Option<window::Id>),
     Tick,
     AnimTick,
     ImageLoaded(String, Result<Vec<u8>, String>),
@@ -103,6 +109,10 @@ struct OrbitersApp {
     target_secondary: Color,
     anim_phase: f32,
     reduced_motion: bool,
+    stay_in_background: bool,
+    window_hidden: bool,
+    main_window_id: Option<window::Id>,
+    tray: Option<tray::SystemTray>,
     images: HashMap<String, image::Handle>,
     inflight_images: HashSet<String>,
 }
@@ -140,6 +150,10 @@ impl OrbitersApp {
             target_secondary: DEFAULT_SECONDARY,
             anim_phase: 0.4,
             reduced_motion: false,
+            stay_in_background: true,
+            window_hidden: false,
+            main_window_id: None,
+            tray: tray::SystemTray::new(),
             images: HashMap::new(),
             inflight_images: HashSet::new(),
         };
@@ -153,13 +167,16 @@ impl OrbitersApp {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let mut subs = Vec::new();
+        let mut subs = vec![window::close_requests().map(Message::WindowCloseRequested)];
+        if self.tray.is_some() {
+            subs.push(iced::time::every(Duration::from_millis(180)).map(|_| Message::PollTray));
+        }
         if self.is_playing || self.is_buffering {
             subs.push(iced::time::every(Duration::from_millis(300)).map(|_| Message::Tick));
         }
         let color_animating = !colors_close(self.accent, self.target_accent)
             || !colors_close(self.secondary, self.target_secondary);
-        if !self.reduced_motion && (color_animating || self.is_playing) {
+        if !self.window_hidden && !self.reduced_motion && (color_animating || self.is_playing) {
             subs.push(iced::time::every(Duration::from_millis(33)).map(|_| Message::AnimTick));
         }
         Subscription::batch(subs)
@@ -240,6 +257,14 @@ impl OrbitersApp {
         self.queue = normalized_queue;
         self.current_index = idx;
         self.current_track = Some(track.clone());
+        if let Some(ref tray) = self.tray {
+            let label = if track.artists.is_empty() {
+                track.title.clone()
+            } else {
+                format!("{} · {}", track.title, track.artists)
+            };
+            tray.set_tooltip(Some(&label));
+        }
         self.play_token = self.play_token.wrapping_add(1);
         let token = self.play_token;
         self.is_playing = false;
@@ -540,6 +565,66 @@ impl OrbitersApp {
                 }
                 Task::none()
             }
+            Message::ToggleStayInBackground => {
+                self.stay_in_background = !self.stay_in_background;
+                Task::none()
+            }
+            Message::WindowCloseRequested(id) => {
+                self.main_window_id = Some(id);
+                if self.stay_in_background && self.tray.is_some() {
+                    self.window_hidden = true;
+                    window::set_mode(id, window::Mode::Hidden)
+                } else {
+                    iced::exit()
+                }
+            }
+            Message::PollTray => {
+                let actions = self
+                    .tray
+                    .as_ref()
+                    .map(|t| t.poll_actions())
+                    .unwrap_or_default();
+                let mut tasks = Vec::new();
+                for action in actions {
+                    match action {
+                        tray::TrayAction::Show => {
+                            self.window_hidden = false;
+                            if let Some(id) = self.main_window_id {
+                                tasks.push(Task::batch([
+                                    window::set_mode(id, window::Mode::Windowed),
+                                    window::minimize(id, false),
+                                    window::gain_focus(id),
+                                ]));
+                            } else {
+                                tasks.push(window::latest().map(Message::RestoreWindow));
+                            }
+                        }
+                        tray::TrayAction::TogglePlay => {
+                            self.is_playing = self.audio.toggle();
+                        }
+                        tray::TrayAction::Next => {
+                            if let Some(track) = self.queue.get(self.current_index + 1).cloned() {
+                                let q = self.queue.clone();
+                                tasks.push(self.start_track(track, q));
+                            }
+                        }
+                        tray::TrayAction::Quit => {
+                            return iced::exit();
+                        }
+                    }
+                }
+                Task::batch(tasks)
+            }
+            Message::RestoreWindow(Some(id)) => {
+                self.main_window_id = Some(id);
+                self.window_hidden = false;
+                Task::batch([
+                    window::set_mode(id, window::Mode::Windowed),
+                    window::minimize(id, false),
+                    window::gain_focus(id),
+                ])
+            }
+            Message::RestoreWindow(None) => Task::none(),
             Message::AnimTick => {
                 if !self.reduced_motion {
                     self.accent = lerp_color(self.accent, self.target_accent, 0.08);
@@ -720,6 +805,31 @@ impl OrbitersApp {
         .style(glass_card(!self.reduced_motion, self.accent, 14.0))
         .on_press(Message::ToggleReducedMotion);
 
+        let bg_label = if self.stay_in_background {
+            "Stay in tray: On"
+        } else {
+            "Stay in tray: Off"
+        };
+        let bg_btn = button(
+            row![
+                icons::tray(
+                    16.0,
+                    if self.stay_in_background {
+                        self.accent
+                    } else {
+                        TEXT_SECONDARY
+                    },
+                ),
+                text(bg_label).size(12),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding(Padding::from([9, 12]))
+        .style(glass_card(self.stay_in_background, self.accent, 14.0))
+        .on_press(Message::ToggleStayInBackground);
+
         let content = column![
             brand,
             Space::new().height(20),
@@ -727,6 +837,7 @@ impl OrbitersApp {
             search_btn,
             Space::new().height(Length::Fill),
             bottom_block,
+            bg_btn,
             motion_btn,
         ]
         .spacing(10)

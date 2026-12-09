@@ -15,6 +15,7 @@ const SVG_EQ: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2
 const SVG_NOTE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="white" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg>"#;
 const SVG_ORBITERS: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g fill="none" stroke="white" stroke-width="5"><ellipse cx="50" cy="50" rx="38" ry="14" transform="rotate(35 50 50)"/><ellipse cx="50" cy="50" rx="38" ry="14" transform="rotate(-35 50 50)"/><path d="M44 47v6M50 43v14M56 46v8" stroke-width="6" stroke-linecap="round"/></g><circle cx="76" cy="27" r="4.5" fill="white"/></svg>"#;
 const SVG_MOTION: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="white" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>"#;
+const SVG_TRAY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="white" d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H5v-4h3.56c.69 1.19 1.97 2 3.44 2s2.75-.81 3.44-2H19v4zm0-6h-5v1a2 2 0 0 1-4 0v-1H5V5h14v8z"/></svg>"#;
 
 fn render<'a, Message: 'a>(bytes: &'static [u8], size: f32, color: Color) -> Element<'a, Message> {
     svg(svg::Handle::from_memory(bytes))
@@ -78,4 +79,8 @@ pub fn orbiters_mark<'a, Message: 'a>(size: f32, color: Color) -> Element<'a, Me
 
 pub fn motion<'a, Message: 'a>(size: f32, color: Color) -> Element<'a, Message> {
     render(SVG_MOTION, size, color)
+}
+
+pub fn tray<'a, Message: 'a>(size: f32, color: Color) -> Element<'a, Message> {
+    render(SVG_TRAY, size, color)
 }
