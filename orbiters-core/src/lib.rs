@@ -343,6 +343,9 @@ impl OrbitersCoreClient {
         track_id: String,
         prefer_mp4: bool,
     ) -> Result<CoreStream, CoreError> {
+        if let Ok((stream, _)) = self.resolve_visionos_stream(&track_id, prefer_mp4).await {
+            return Ok(stream);
+        }
         if let Ok((stream, _)) = self.resolve_android_vr_stream(&track_id, prefer_mp4).await {
             return Ok(stream);
         }
@@ -388,7 +391,7 @@ impl OrbitersCoreClient {
     }
 
     pub async fn fetch_audio_bytes(&self, track_id: String) -> Result<CoreAudioData, CoreError> {
-        let mut last_err = match self.resolve_android_vr_stream(&track_id, true).await {
+        let primary_err = match self.resolve_visionos_stream(&track_id, true).await {
             Ok((stream, ua)) => {
                 let expected = stream.content_length_bytes.unwrap_or(0);
                 match self.download_stream_bytes(&stream.url, &ua, expected).await {
@@ -405,21 +408,24 @@ impl OrbitersCoreClient {
             Err(e) => e,
         };
 
+        if let Ok((stream, ua)) = self.resolve_android_vr_stream(&track_id, true).await {
+            let expected = stream.content_length_bytes.unwrap_or(0);
+            if let Ok(bytes) = self.download_stream_bytes(&stream.url, &ua, expected).await {
+                if !bytes.is_empty() {
+                    return Ok(CoreAudioData {
+                        bytes,
+                        duration_ms: stream.duration_ms,
+                    });
+                }
+            }
+        }
+
         let q = self.rp.query();
-        let clients = [
-            ClientType::Ios,
-            ClientType::Tv,
-            ClientType::Android,
-            ClientType::Desktop,
-        ];
+        let clients = [ClientType::Ios, ClientType::Tv, ClientType::Android];
 
         for ctype in clients {
-            let player = match q.player_from_client(&track_id, ctype).await {
-                Ok(p) => p,
-                Err(e) => {
-                    last_err = e.to_string();
-                    continue;
-                }
+            let Ok(player) = q.player_from_client(&track_id, ctype).await else {
+                continue;
             };
 
             let mut streams = player
@@ -436,20 +442,16 @@ impl OrbitersCoreClient {
             let ua = q.user_agent(ctype).into_owned();
             let duration_ms = chosen.duration_ms.map(u64::from);
 
-            match self.download_stream_bytes(&chosen.url, &ua, chosen.size).await {
-                Ok(bytes) if !bytes.is_empty() => {
+            if let Ok(bytes) = self.download_stream_bytes(&chosen.url, &ua, chosen.size).await {
+                if !bytes.is_empty() {
                     return Ok(CoreAudioData { bytes, duration_ms });
-                }
-                Ok(_) => {
-                    last_err = String::from("Empty audio stream returned.");
-                }
-                Err(e) => {
-                    last_err = e;
                 }
             }
         }
 
-        Err(CoreError::Network { detail: last_err })
+        Err(CoreError::Network {
+            detail: primary_err,
+        })
     }
 
     pub async fn fetch_image_bytes(&self, url: String) -> Result<Vec<u8>, CoreError> {
@@ -475,6 +477,9 @@ impl OrbitersCoreClient {
     }
 }
 
+const VISIONOS_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+const WATCH_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 const ANDROID_VR_CLIENTS: [(&str, &str); 2] = [
     (
         "1.61.48",
@@ -487,6 +492,96 @@ const ANDROID_VR_CLIENTS: [(&str, &str); 2] = [
 ];
 
 impl OrbitersCoreClient {
+    async fn resolve_visionos_stream(
+        &self,
+        track_id: &str,
+        prefer_mp4: bool,
+    ) -> Result<(CoreStream, String), String> {
+        let watch_url = format!(
+            "https://www.youtube.com/watch?v={track_id}&bpctr=9999999999&has_verified=1"
+        );
+        let watch_resp = self
+            .http
+            .get(&watch_url)
+            .header(reqwest::header::USER_AGENT, WATCH_USER_AGENT)
+            .header(reqwest::header::ACCEPT_LANGUAGE, "en-US,en;q=0.5")
+            .header(reqwest::header::COOKIE, "PREF=hl=en&tz=UTC; SOCS=CAI")
+            .send()
+            .await
+            .map_err(|e| format!("Watch page request failed: {e}"))?;
+
+        let mut cookies = vec![String::from("PREF=hl=en&tz=UTC"), String::from("SOCS=CAI")];
+        for val in watch_resp.headers().get_all(reqwest::header::SET_COOKIE) {
+            if let Ok(s) = val.to_str() {
+                if let Some(pair) = s.split(';').next() {
+                    if !pair.is_empty() {
+                        cookies.push(pair.to_string());
+                    }
+                }
+            }
+        }
+        let cookie_header = cookies.join("; ");
+        let html = watch_resp
+            .text()
+            .await
+            .map_err(|e| format!("Failed reading watch page: {e}"))?;
+        let visitor_data = extract_json_string_field(&html, "VISITOR_DATA");
+
+        let mut req = self
+            .http
+            .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .header(reqwest::header::USER_AGENT, VISIONOS_USER_AGENT)
+            .header("X-YouTube-Client-Name", "101")
+            .header("X-YouTube-Client-Version", "1.02")
+            .header("Origin", "https://www.youtube.com")
+            .header(reqwest::header::COOKIE, &cookie_header);
+        if let Some(ref vd) = visitor_data {
+            req = req.header("X-Goog-Visitor-Id", vd);
+        }
+
+        let body = serde_json::json!({
+            "videoId": track_id,
+            "context": {
+                "client": {
+                    "clientName": "VISIONOS",
+                    "clientVersion": "1.02",
+                    "deviceMake": "Apple",
+                    "deviceModel": "RealityDevice17,1",
+                    "hl": "en",
+                    "timeZone": "UTC",
+                    "utcOffsetMinutes": 0,
+                    "osName": "visionOS",
+                    "osVersion": "26.5.23O471",
+                    "userAgent": VISIONOS_USER_AGENT
+                }
+            },
+            "playbackContext": {
+                "contentPlaybackContext": {
+                    "html5Preference": "HTML5_PREF_WANTS"
+                }
+            },
+            "contentCheckOk": true,
+            "racyCheckOk": true
+        });
+
+        let resp = req
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("Player request failed: {e}"))?;
+
+        if !resp.status().is_success() {
+            return Err(format!("Player API returned HTTP {}", resp.status().as_u16()));
+        }
+
+        let root: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Invalid player response: {e}"))?;
+
+        let stream = extract_stream_from_player_json(track_id, &root, prefer_mp4)?;
+        Ok((stream, VISIONOS_USER_AGENT.to_string()))
+    }
     async fn resolve_android_vr_stream(
         &self,
         track_id: &str,
@@ -569,93 +664,8 @@ impl OrbitersCoreClient {
             .await
             .map_err(|e| format!("Invalid player response: {e}"))?;
 
-        let status = root
-            .pointer("/playabilityStatus/status")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if status != "OK" {
-            let reason = root
-                .pointer("/playabilityStatus/reason")
-                .and_then(|v| v.as_str())
-                .unwrap_or("Track unavailable");
-            return Err(reason.to_string());
-        }
-
-        let formats = root
-            .pointer("/streamingData/adaptiveFormats")
-            .and_then(|v| v.as_array())
-            .ok_or_else(|| String::from("No adaptive formats in player response"))?;
-
-        let mut candidates: Vec<&serde_json::Value> = formats
-            .iter()
-            .filter(|f| {
-                let mime = f.get("mimeType").and_then(|m| m.as_str()).unwrap_or("");
-                let has_url = f.get("url").and_then(|u| u.as_str()).is_some();
-                if !has_url || !mime.starts_with("audio/") {
-                    return false;
-                }
-                if prefer_mp4 {
-                    mime.contains("audio/mp4")
-                } else {
-                    true
-                }
-            })
-            .collect();
-
-        if candidates.is_empty() && prefer_mp4 {
-            candidates = formats
-                .iter()
-                .filter(|f| {
-                    let mime = f.get("mimeType").and_then(|m| m.as_str()).unwrap_or("");
-                    mime.starts_with("audio/") && f.get("url").and_then(|u| u.as_str()).is_some()
-                })
-                .collect();
-        }
-
-        candidates.sort_by_key(|f| {
-            std::cmp::Reverse(f.get("bitrate").and_then(|b| b.as_u64()).unwrap_or(0))
-        });
-
-        let chosen = candidates
-            .into_iter()
-            .next()
-            .ok_or_else(|| String::from("No direct audio stream found"))?;
-
-        let url = chosen
-            .get("url")
-            .and_then(|u| u.as_str())
-            .ok_or_else(|| String::from("Missing stream URL"))?
-            .to_string();
-        let mime_type = chosen
-            .get("mimeType")
-            .and_then(|m| m.as_str())
-            .unwrap_or("audio/mp4")
-            .to_string();
-        let content_length_bytes = chosen
-            .get("contentLength")
-            .and_then(|c| c.as_str())
-            .and_then(|s| s.parse::<u64>().ok())
-            .or_else(|| chosen.get("contentLength").and_then(|c| c.as_u64()));
-        let duration_ms = chosen
-            .get("approxDurationMs")
-            .and_then(|d| d.as_str())
-            .and_then(|s| s.parse::<u64>().ok())
-            .or_else(|| chosen.get("approxDurationMs").and_then(|d| d.as_u64()));
-        let loudness_db = root
-            .pointer("/playerConfig/audioConfig/loudnessDb")
-            .and_then(|v| v.as_f64());
-
-        Ok((
-            CoreStream {
-                track_id: track_id.to_string(),
-                url,
-                mime_type,
-                content_length_bytes,
-                duration_ms,
-                loudness_db,
-            },
-            user_agent.to_string(),
-        ))
+        let stream = extract_stream_from_player_json(track_id, &root, prefer_mp4)?;
+        Ok((stream, user_agent.to_string()))
     }
 
     async fn fetch_vr_visitor_data(
@@ -747,6 +757,105 @@ impl OrbitersCoreClient {
             .map(|b| b.to_vec())
             .map_err(|e| format!("Failed reading audio stream: {e}"))
     }
+}
+
+fn extract_json_string_field(text: &str, key: &str) -> Option<String> {
+    let marker = format!("\"{key}\":\"");
+    let start = text.find(&marker)? + marker.len();
+    let rest = &text[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+fn extract_stream_from_player_json(
+    track_id: &str,
+    root: &serde_json::Value,
+    prefer_mp4: bool,
+) -> Result<CoreStream, String> {
+    let status = root
+        .pointer("/playabilityStatus/status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if status != "OK" {
+        let reason = root
+            .pointer("/playabilityStatus/reason")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Track unavailable");
+        return Err(reason.to_string());
+    }
+
+    let formats = root
+        .pointer("/streamingData/adaptiveFormats")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| String::from("No adaptive formats in player response"))?;
+
+    let mut candidates: Vec<&serde_json::Value> = formats
+        .iter()
+        .filter(|f| {
+            let mime = f.get("mimeType").and_then(|m| m.as_str()).unwrap_or("");
+            let has_url = f.get("url").and_then(|u| u.as_str()).is_some();
+            if !has_url || !mime.starts_with("audio/") {
+                return false;
+            }
+            if prefer_mp4 {
+                mime.contains("audio/mp4")
+            } else {
+                true
+            }
+        })
+        .collect();
+
+    if candidates.is_empty() && prefer_mp4 {
+        candidates = formats
+            .iter()
+            .filter(|f| {
+                let mime = f.get("mimeType").and_then(|m| m.as_str()).unwrap_or("");
+                mime.starts_with("audio/") && f.get("url").and_then(|u| u.as_str()).is_some()
+            })
+            .collect();
+    }
+
+    candidates.sort_by_key(|f| {
+        std::cmp::Reverse(f.get("bitrate").and_then(|b| b.as_u64()).unwrap_or(0))
+    });
+
+    let chosen = candidates
+        .into_iter()
+        .next()
+        .ok_or_else(|| String::from("No direct audio stream found"))?;
+
+    let url = chosen
+        .get("url")
+        .and_then(|u| u.as_str())
+        .ok_or_else(|| String::from("Missing stream URL"))?
+        .to_string();
+    let mime_type = chosen
+        .get("mimeType")
+        .and_then(|m| m.as_str())
+        .unwrap_or("audio/mp4")
+        .to_string();
+    let content_length_bytes = chosen
+        .get("contentLength")
+        .and_then(|c| c.as_str())
+        .and_then(|s| s.parse::<u64>().ok())
+        .or_else(|| chosen.get("contentLength").and_then(|c| c.as_u64()));
+    let duration_ms = chosen
+        .get("approxDurationMs")
+        .and_then(|d| d.as_str())
+        .and_then(|s| s.parse::<u64>().ok())
+        .or_else(|| chosen.get("approxDurationMs").and_then(|d| d.as_u64()));
+    let loudness_db = root
+        .pointer("/playerConfig/audioConfig/loudnessDb")
+        .and_then(|v| v.as_f64());
+
+    Ok(CoreStream {
+        track_id: track_id.to_string(),
+        url,
+        mime_type,
+        content_length_bytes,
+        duration_ms,
+        loudness_db,
+    })
 }
 
 fn best_thumbnail(thumbs: &[Thumbnail]) -> Option<String> {
