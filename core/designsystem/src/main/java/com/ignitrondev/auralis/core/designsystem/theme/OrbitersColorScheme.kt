@@ -47,7 +47,7 @@ data class OrbitersColorScheme(
 data class OrbitersAppearanceSettings(
     val adaptiveArtworkTheme: Boolean = true,
     val glassIntensity: Float = 1f,
-    val backgroundAnimation: Boolean = true,
+    val backgroundAnimation: Boolean = false,
     val reducedTransparency: Boolean = false,
     val reducedMotion: Boolean = false,
 )
@@ -88,7 +88,7 @@ object OrbitersAppearanceStore {
         _state.value = OrbitersAppearanceSettings(
             adaptiveArtworkTheme = prefs.getBoolean(KEY_ADAPTIVE, true),
             glassIntensity = prefs.getFloat(KEY_GLASS_INTENSITY, 1f).coerceIn(0.4f, 1.3f),
-            backgroundAnimation = prefs.getBoolean(KEY_BG_ANIMATION, true),
+            backgroundAnimation = prefs.getBoolean(KEY_BG_ANIMATION, false),
             reducedTransparency = prefs.getBoolean(KEY_REDUCED_TRANSPARENCY, false),
             reducedMotion = prefs.getBoolean(KEY_REDUCED_MOTION, false),
         )

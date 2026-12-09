@@ -193,6 +193,8 @@ fun OrbitCameraScreen(
         )
     }
     var permissionRequested by remember { mutableStateOf(false) }
+    var cameraActive by remember { mutableStateOf(false) }
+    var pendingOpenCamera by remember { mutableStateOf(false) }
     var pickedPhoto by remember { mutableStateOf<PickedGalleryPhoto?>(null) }
     var loadingGalleryPhoto by remember { mutableStateOf(false) }
     var galleryErrorVisible by remember { mutableStateOf(false) }
@@ -202,12 +204,17 @@ fun OrbitCameraScreen(
     ) { granted ->
         hasCameraPermission = granted
         permissionRequested = true
+        if (granted && pendingOpenCamera) {
+            cameraActive = true
+        }
+        pendingOpenCamera = false
     }
 
     val galleryPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        cameraActive = false
         loadingGalleryPhoto = true
         galleryErrorVisible = false
         scope.launch {
@@ -241,13 +248,17 @@ fun OrbitCameraScreen(
     }
 
     val launchGalleryPicker = {
+        cameraActive = false
         galleryPickerLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
         )
     }
 
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
+    val openLiveCamera = {
+        if (hasCameraPermission) {
+            cameraActive = true
+        } else {
+            pendingOpenCamera = true
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -264,15 +275,18 @@ fun OrbitCameraScreen(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        if (pickedPhoto != null || hasCameraPermission) {
+        if (pickedPhoto != null || (cameraActive && hasCameraPermission)) {
             ActiveOrbitCameraView(
                 state = state,
-                hasCameraPermission = hasCameraPermission,
+                hasCameraPermission = hasCameraPermission && cameraActive,
                 pickedPhoto = pickedPhoto,
                 loadingGalleryPhoto = loadingGalleryPhoto,
                 galleryErrorVisible = galleryErrorVisible,
                 onPickFromGallery = launchGalleryPicker,
-                onClearPickedPhoto = { pickedPhoto = null },
+                onClearPickedPhoto = {
+                    pickedPhoto = null
+                    cameraActive = false
+                },
                 onClose = onClose,
                 onSignIn = onSignIn,
                 onRetryLiked = onRetryLiked,
@@ -291,10 +305,12 @@ fun OrbitCameraScreen(
                 onClearCaptureStatus = onClearCaptureStatus,
             )
         } else {
-            CameraPermissionView(
-                canOpenSettings = permissionRequested,
-                onRequestPermission = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
+            OrbitStudioStartView(
+                hasCameraPermission = hasCameraPermission,
+                canOpenSettings = permissionRequested && !hasCameraPermission,
+                loadingGalleryPhoto = loadingGalleryPhoto,
                 onPickFromGallery = launchGalleryPicker,
+                onOpenCamera = openLiveCamera,
                 onOpenSettings = {
                     val intent = Intent(
                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -1813,67 +1829,83 @@ private fun ShutterButton(
 }
 
 @Composable
-private fun CameraPermissionView(
+private fun OrbitStudioStartView(
+    hasCameraPermission: Boolean,
     canOpenSettings: Boolean,
-    onRequestPermission: () -> Unit,
+    loadingGalleryPhoto: Boolean,
     onPickFromGallery: () -> Unit,
+    onOpenCamera: () -> Unit,
     onOpenSettings: () -> Unit,
     onClose: () -> Unit,
 ) {
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
-        GlassIconButton(
-            icon = AuralisIcons.Close,
-            contentDescription = stringResource(R.string.feature_camera_close),
-            onClick = onClose,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(horizontal = spacing.lg, vertical = spacing.md),
-        )
+    GlassLayers(
+        modifier = Modifier.fillMaxSize(),
+        overlay = {
+            GlassIconButton(
+                icon = AuralisIcons.Close,
+                contentDescription = stringResource(R.string.feature_camera_close),
+                onClick = onClose,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(horizontal = spacing.lg, vertical = spacing.md),
+            )
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = spacing.xxl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(spacing.md),
-        ) {
-            Text(
-                text = stringResource(R.string.feature_camera_permission_title),
-                style = AuralisTheme.typography.sectionTitle,
-                color = colors.contentPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = stringResource(R.string.feature_camera_permission_body),
-                style = AuralisTheme.typography.body,
-                color = colors.contentSecondary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(spacing.sm))
-            GlassButton(
-                text = stringResource(R.string.feature_camera_permission_allow),
-                onClick = onRequestPermission,
-            )
-            GlassButton(
-                text = stringResource(R.string.feature_camera_pick_gallery),
-                icon = AuralisIcons.PhotoLibrary,
-                onClick = onPickFromGallery,
-            )
-            if (canOpenSettings) {
-                GlassButton(
-                    text = stringResource(R.string.feature_camera_permission_settings),
-                    onClick = onOpenSettings,
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = spacing.xxl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                Text(
+                    text = stringResource(R.string.feature_camera_permission_title),
+                    style = AuralisTheme.typography.sectionTitle,
+                    color = colors.contentPrimary,
+                    textAlign = TextAlign.Center,
                 )
+                Text(
+                    text = stringResource(R.string.feature_camera_studio_subtitle),
+                    style = AuralisTheme.typography.body,
+                    color = colors.contentSecondary,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(spacing.sm))
+                if (loadingGalleryPhoto) {
+                    CircularProgressIndicator(color = colors.contentPrimary)
+                } else {
+                    GlassButton(
+                        text = stringResource(R.string.feature_camera_pick_gallery),
+                        icon = AuralisIcons.PhotoLibrary,
+                        onClick = onPickFromGallery,
+                    )
+                    GlassButton(
+                        text = if (hasCameraPermission) {
+                            stringResource(R.string.feature_camera_open_camera)
+                        } else {
+                            stringResource(R.string.feature_camera_permission_allow)
+                        },
+                        icon = AuralisIcons.Camera,
+                        onClick = onOpenCamera,
+                    )
+                    if (canOpenSettings) {
+                        GlassButton(
+                            text = stringResource(R.string.feature_camera_permission_settings),
+                            onClick = onOpenSettings,
+                        )
+                    }
+                }
             }
-        }
+        },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background),
+        )
     }
 }
 

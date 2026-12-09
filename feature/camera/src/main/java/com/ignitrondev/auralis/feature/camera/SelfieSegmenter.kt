@@ -19,6 +19,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.nio.ByteOrder
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.min
@@ -52,6 +53,7 @@ class LiveSelfieSegmenter(
 
     private val busy = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
+    private val lastAnalyzedMs = AtomicLong(0L)
 
     @OptIn(ExperimentalGetImage::class)
     fun analyze(
@@ -60,10 +62,12 @@ class LiveSelfieSegmenter(
         callbackExecutor: Executor,
         onResult: (SegmentationResult) -> Unit,
     ) {
-        if (closed.get() || !busy.compareAndSet(false, true)) {
+        val now = SystemClock.elapsedRealtime()
+        if (closed.get() || now - lastAnalyzedMs.get() < MIN_LIVE_INTERVAL_MS || !busy.compareAndSet(false, true)) {
             imageProxy.close()
             return
         }
+        lastAnalyzedMs.set(now)
 
         val rotationDegrees = imageProxy.imageInfo.rotationDegrees
         val rawBitmap = try {
@@ -167,6 +171,10 @@ class LiveSelfieSegmenter(
             } catch (_: Throwable) {
             }
         }
+    }
+
+    private companion object {
+        const val MIN_LIVE_INTERVAL_MS = 280L
     }
 }
 

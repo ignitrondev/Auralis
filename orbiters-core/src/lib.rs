@@ -5,7 +5,7 @@ use model::{
     CoreCatalogSection, CoreError, CoreHomeFeed, CoreMood, CorePlaylist, CorePlaylistDetail,
     CoreSearchResults, CoreStream, CoreTrack,
 };
-use rustypipe::client::RustyPipe;
+use rustypipe::client::{ClientType, RustyPipe};
 use rustypipe::model::{
     AlbumItem, ArtistItem, AudioFormat, MusicItem, MusicPlaylistItem, Thumbnail, TrackItem,
 };
@@ -384,34 +384,52 @@ impl OrbitersCoreClient {
     }
 
     pub async fn fetch_audio_bytes(&self, track_id: String) -> Result<CoreAudioData, CoreError> {
-        let stream = self.resolve_stream(track_id, true).await?;
-        let resp = self
-            .http
-            .get(&stream.url)
-            .send()
-            .await
-            .map_err(|e| CoreError::Network {
-                detail: format!("Stream download failed: {e}"),
-            })?;
+        let q = self.rp.query();
+        let clients = [
+            ClientType::Ios,
+            ClientType::Tv,
+            ClientType::Android,
+            ClientType::Desktop,
+        ];
+        let mut last_err = String::from("No playable audio stream returned for this track.");
 
-        if !resp.status().is_success() {
-            return Err(CoreError::Network {
-                detail: format!("YouTube stream returned HTTP {}", resp.status().as_u16()),
-            });
+        for ctype in clients {
+            let player = match q.player_from_client(&track_id, ctype).await {
+                Ok(p) => p,
+                Err(e) => {
+                    last_err = e.to_string();
+                    continue;
+                }
+            };
+
+            let mut streams = player
+                .audio_streams
+                .into_iter()
+                .filter(|s| matches!(s.format, AudioFormat::M4a))
+                .collect::<Vec<_>>();
+            streams.sort_by_key(|s| std::cmp::Reverse(s.bitrate));
+
+            let Some(chosen) = streams.into_iter().next() else {
+                continue;
+            };
+
+            let ua = q.user_agent(ctype).into_owned();
+            let duration_ms = chosen.duration_ms.map(u64::from);
+
+            match self.download_stream_bytes(&chosen.url, &ua, chosen.size).await {
+                Ok(bytes) if !bytes.is_empty() => {
+                    return Ok(CoreAudioData { bytes, duration_ms });
+                }
+                Ok(_) => {
+                    last_err = String::from("Empty audio stream returned.");
+                }
+                Err(e) => {
+                    last_err = e;
+                }
+            }
         }
 
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| CoreError::Network {
-                detail: format!("Failed reading audio stream: {e}"),
-            })?
-            .to_vec();
-
-        Ok(CoreAudioData {
-            bytes,
-            duration_ms: stream.duration_ms,
-        })
+        Err(CoreError::Network { detail: last_err })
     }
 
     pub async fn fetch_image_bytes(&self, url: String) -> Result<Vec<u8>, CoreError> {
@@ -434,6 +452,70 @@ impl OrbitersCoreClient {
             .map_err(|e| CoreError::Network {
                 detail: e.to_string(),
             })
+    }
+}
+
+impl OrbitersCoreClient {
+    async fn download_stream_bytes(
+        &self,
+        url: &str,
+        user_agent: &str,
+        expected_size: u64,
+    ) -> Result<Vec<u8>, String> {
+        let chunk_size: u64 = 1024 * 1024;
+        if expected_size > 0 {
+            let mut out = Vec::with_capacity(expected_size as usize);
+            let mut offset = 0u64;
+            while offset < expected_size {
+                let end = (offset + chunk_size - 1).min(expected_size - 1);
+                let resp = self
+                    .http
+                    .get(url)
+                    .header(reqwest::header::USER_AGENT, user_agent)
+                    .header(reqwest::header::RANGE, format!("bytes={offset}-{end}"))
+                    .send()
+                    .await
+                    .map_err(|e| format!("Stream download failed: {e}"))?;
+
+                let status = resp.status();
+                if !status.is_success() {
+                    return Err(format!("YouTube stream returned HTTP {}", status.as_u16()));
+                }
+                let chunk = resp
+                    .bytes()
+                    .await
+                    .map_err(|e| format!("Failed reading audio chunk: {e}"))?;
+                if chunk.is_empty() {
+                    break;
+                }
+                out.extend_from_slice(&chunk);
+                offset += chunk.len() as u64;
+                if status == reqwest::StatusCode::OK {
+                    break;
+                }
+            }
+            return Ok(out);
+        }
+
+        let resp = self
+            .http
+            .get(url)
+            .header(reqwest::header::USER_AGENT, user_agent)
+            .send()
+            .await
+            .map_err(|e| format!("Stream download failed: {e}"))?;
+
+        if !resp.status().is_success() {
+            return Err(format!(
+                "YouTube stream returned HTTP {}",
+                resp.status().as_u16()
+            ));
+        }
+
+        resp.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| format!("Failed reading audio stream: {e}"))
     }
 }
 

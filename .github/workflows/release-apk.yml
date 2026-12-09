@@ -176,21 +176,28 @@ jobs:
         with:
           workspaces: desktop-rust
 
-      - name: Build Windows native binary
+      - name: Build Windows native binary and installer
         shell: bash
         env:
           RELEASE_TAG: ${{ needs.build-and-release.outputs.release_tag }}
         run: |
           set -euo pipefail
+          version="${RELEASE_TAG#v}"
           cargo build --release --manifest-path desktop-rust/Cargo.toml
           mkdir -p release-assets
           cp desktop-rust/target/release/orbiters.exe "release-assets/Orbiters-$RELEASE_TAG-windows-x64.exe"
+          iscc_bin="$(command -v iscc || echo "/c/Program Files (x86)/Inno Setup 6/ISCC.exe")"
+          "$iscc_bin" "/DMyAppVersion=$version" desktop-rust/installer/orbiters.iss
+          cp desktop-rust/installer/output/Orbiters-setup.exe "release-assets/Orbiters-$RELEASE_TAG-windows-setup.exe"
 
-      - name: Attach Windows binary to release
+      - name: Attach Windows assets to release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.build-and-release.outputs.release_tag }}
         run: |
           set -euo pipefail
-          gh release upload "$RELEASE_TAG" "release-assets/Orbiters-$RELEASE_TAG-windows-x64.exe" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$RELEASE_TAG" \
+            "release-assets/Orbiters-$RELEASE_TAG-windows-setup.exe" \
+            "release-assets/Orbiters-$RELEASE_TAG-windows-x64.exe" \
+            --repo "$GITHUB_REPOSITORY" --clobber
