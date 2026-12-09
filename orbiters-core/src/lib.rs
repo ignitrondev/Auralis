@@ -475,8 +475,16 @@ impl OrbitersCoreClient {
     }
 }
 
-const ANDROID_VR_UA: &str = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
-const ANDROID_VR_VERSION: &str = "1.65.10";
+const ANDROID_VR_CLIENTS: [(&str, &str); 2] = [
+    (
+        "1.61.48",
+        "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+    ),
+    (
+        "1.43.32",
+        "com.google.android.apps.youtube.vr.oculus/1.43.32 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+    ),
+];
 
 impl OrbitersCoreClient {
     async fn resolve_android_vr_stream(
@@ -484,31 +492,69 @@ impl OrbitersCoreClient {
         track_id: &str,
         prefer_mp4: bool,
     ) -> Result<(CoreStream, String), String> {
+        let mut last_err = String::from("No direct audio stream found");
+
+        for (client_version, user_agent) in ANDROID_VR_CLIENTS {
+            match self
+                .resolve_android_vr_with_version(track_id, prefer_mp4, client_version, user_agent)
+                .await
+            {
+                Ok(found) => return Ok(found),
+                Err(err) => last_err = err,
+            }
+        }
+
+        Err(last_err)
+    }
+
+    async fn resolve_android_vr_with_version(
+        &self,
+        track_id: &str,
+        prefer_mp4: bool,
+        client_version: &str,
+        user_agent: &str,
+    ) -> Result<(CoreStream, String), String> {
+        let mut client_ctx = serde_json::json!({
+            "clientName": "ANDROID_VR",
+            "clientVersion": client_version,
+            "deviceMake": "Oculus",
+            "deviceModel": "Quest 3",
+            "androidSdkVersion": 32,
+            "osName": "Android",
+            "osVersion": "12L",
+            "hl": "en",
+            "gl": "US"
+        });
+
+        let visitor_data = self
+            .fetch_vr_visitor_data(&client_ctx, client_version, user_agent)
+            .await;
+        if let Some(ref vd) = visitor_data {
+            if let Some(obj) = client_ctx.as_object_mut() {
+                obj.insert("visitorData".to_string(), serde_json::Value::String(vd.clone()));
+            }
+        }
+
         let body = serde_json::json!({
             "videoId": track_id,
             "context": {
-                "client": {
-                    "clientName": "ANDROID_VR",
-                    "clientVersion": ANDROID_VR_VERSION,
-                    "deviceMake": "Oculus",
-                    "deviceModel": "Quest 3",
-                    "androidSdkVersion": 32,
-                    "osName": "Android",
-                    "osVersion": "12L",
-                    "hl": "en",
-                    "gl": "US"
-                }
+                "client": client_ctx
             },
             "contentCheckOk": true,
             "racyCheckOk": true
         });
 
-        let resp = self
+        let mut req = self
             .http
             .post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false")
-            .header(reqwest::header::USER_AGENT, ANDROID_VR_UA)
+            .header(reqwest::header::USER_AGENT, user_agent)
             .header("X-YouTube-Client-Name", "28")
-            .header("X-YouTube-Client-Version", ANDROID_VR_VERSION)
+            .header("X-YouTube-Client-Version", client_version);
+        if let Some(ref vd) = visitor_data {
+            req = req.header("X-Goog-Visitor-Id", vd);
+        }
+
+        let resp = req
             .json(&body)
             .send()
             .await
@@ -608,8 +654,36 @@ impl OrbitersCoreClient {
                 duration_ms,
                 loudness_db,
             },
-            ANDROID_VR_UA.to_string(),
+            user_agent.to_string(),
         ))
+    }
+
+    async fn fetch_vr_visitor_data(
+        &self,
+        client_ctx: &serde_json::Value,
+        client_version: &str,
+        user_agent: &str,
+    ) -> Option<String> {
+        let body = serde_json::json!({
+            "context": {
+                "client": client_ctx
+            }
+        });
+        let resp = self
+            .http
+            .post("https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false")
+            .header(reqwest::header::USER_AGENT, user_agent)
+            .header("X-YouTube-Client-Name", "28")
+            .header("X-YouTube-Client-Version", client_version)
+            .json(&body)
+            .send()
+            .await
+            .ok()?;
+        let root: serde_json::Value = resp.json().await.ok()?;
+        root.pointer("/responseContext/visitorData")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
     }
 
     async fn download_stream_bytes(
@@ -618,7 +692,7 @@ impl OrbitersCoreClient {
         user_agent: &str,
         expected_size: u64,
     ) -> Result<Vec<u8>, String> {
-        let chunk_size: u64 = 1024 * 1024;
+        let chunk_size: u64 = 512 * 1024;
         if expected_size > 0 {
             let mut out = Vec::with_capacity(expected_size as usize);
             let mut offset = 0u64;
