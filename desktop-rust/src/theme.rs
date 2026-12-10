@@ -5,9 +5,21 @@ use iced::{Background, Border, Color, Point, Rectangle, Renderer, Shadow, Theme,
 
 pub const OBSIDIAN: Color = Color::from_rgb(0.039, 0.043, 0.055);
 pub const TEXT_PRIMARY: Color = Color::from_rgb(0.957, 0.965, 0.980);
-pub const TEXT_SECONDARY: Color = Color::from_rgb(0.620, 0.651, 0.710);
+pub const TEXT_SECONDARY: Color = if cfg!(windows) {
+    Color::from_rgb(0.740, 0.766, 0.821)
+} else {
+    Color::from_rgb(0.620, 0.651, 0.710)
+};
 pub const DEFAULT_ACCENT: Color = Color::from_rgb(0.725, 0.949, 0.867);
 pub const DEFAULT_SECONDARY: Color = Color::from_rgb(0.365, 0.490, 0.949);
+
+pub fn small_text_size(size: u32) -> u32 {
+    if cfg!(windows) {
+        size.max(13)
+    } else {
+        size
+    }
+}
 
 pub fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }

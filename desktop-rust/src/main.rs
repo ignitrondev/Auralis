@@ -7,8 +7,10 @@ mod theme;
 mod tray;
 
 use audio::AudioEngine;
+use iced::animation::{Animation, Easing};
+use iced::time::Instant;
 use iced::widget::{
-    button, canvas, column, container, image, row, scrollable, slider, stack, text, text_input,
+    button, canvas, column, container, image, pin, row, scrollable, slider, stack, text, text_input,
     Space,
 };
 use iced::{window, Alignment, Border, Color, Element, Length, Padding, Size, Subscription, Task, Theme};
@@ -25,21 +27,27 @@ use std::sync::Arc;
 use std::time::Duration;
 use theme::{
     accent_pill_button, colors_close, extract_palette_from_bytes, glass_card, glass_panel,
-    glass_slider_style, lerp_color, search_input_style, with_alpha, AtmosphereCanvas,
+    glass_slider_style, lerp_color, search_input_style, small_text_size, with_alpha, AtmosphereCanvas,
     DEFAULT_ACCENT, DEFAULT_SECONDARY, OBSIDIAN, TEXT_PRIMARY, TEXT_SECONDARY,
 };
+
+const SIDEBAR_WIDTH: f32 = 232.0;
+const SIDEBAR_GAP: f32 = 16.0;
+const TAB_SLIDE_DISTANCE: f32 = 48.0;
 
 pub fn main() -> iced::Result {
     if !single_instance::acquire_or_focus_existing() {
         return Ok(());
     }
-    iced::application(OrbitersApp::boot, OrbitersApp::update, OrbitersApp::view)
+    let app = iced::application(OrbitersApp::boot, OrbitersApp::update, OrbitersApp::view)
         .title("Orbiters")
         .theme(|_: &OrbitersApp| Theme::Dark)
         .subscription(OrbitersApp::subscription)
         .window_size(Size::new(1180.0, 760.0))
-        .exit_on_close_request(false)
-        .run()
+        .exit_on_close_request(false);
+    #[cfg(windows)]
+    let app = app.default_font(iced::Font::with_name("Segoe UI"));
+    app.run()
 }
 
 #[derive(Debug, Clone)]
@@ -76,6 +84,7 @@ enum Message {
     SeekChanged(f32),
     VolumeChanged(f32),
     ToggleMute,
+    ToggleSidebar,
     ToggleReducedMotion,
     ToggleStayInBackground,
     WindowCloseRequested(window::Id),
@@ -83,6 +92,7 @@ enum Message {
     RestoreWindow(Option<window::Id>),
     Tick,
     AnimTick,
+    NavigationTick(Instant),
     ImageLoaded(String, Result<Vec<u8>, String>),
     DismissError,
 }
@@ -112,6 +122,9 @@ struct OrbitersApp {
     target_accent: Color,
     target_secondary: Color,
     anim_phase: f32,
+    sidebar_width: Animation<f32>,
+    tab_offset: Animation<f32>,
+    navigation_time: Instant,
     reduced_motion: bool,
     stay_in_background: bool,
     window_hidden: bool,
@@ -153,6 +166,9 @@ impl OrbitersApp {
             target_accent: DEFAULT_ACCENT,
             target_secondary: DEFAULT_SECONDARY,
             anim_phase: 0.4,
+            sidebar_width: Animation::new(SIDEBAR_WIDTH),
+            tab_offset: Animation::new(0.0),
+            navigation_time: Instant::now(),
             reduced_motion: false,
             stay_in_background: true,
             window_hidden: false,
@@ -170,6 +186,24 @@ impl OrbitersApp {
         self.back_stack.last().unwrap_or(&Screen::Home)
     }
 
+    fn show_tab(&mut self, tab: Screen) {
+        if !self.reduced_motion
+            && std::mem::discriminant(self.current_screen()) != std::mem::discriminant(&tab)
+        {
+            let offset = if matches!(tab, Screen::Search) {
+                TAB_SLIDE_DISTANCE
+            } else {
+                -TAB_SLIDE_DISTANCE
+            };
+            self.navigation_time = Instant::now();
+            self.tab_offset = Animation::new(offset)
+                .easing(Easing::EaseOutCubic)
+                .quick()
+                .go(0.0, self.navigation_time);
+        }
+        self.back_stack = vec![tab];
+    }
+
     fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![window::close_requests().map(Message::WindowCloseRequested)];
         if self.tray.is_some() || cfg!(windows) {
@@ -183,14 +217,20 @@ impl OrbitersApp {
         if !self.window_hidden && !self.reduced_motion && (color_animating || self.is_playing) {
             subs.push(iced::time::every(Duration::from_millis(33)).map(|_| Message::AnimTick));
         }
+        if !self.window_hidden
+            && (self.sidebar_width.is_animating(self.navigation_time)
+                || self.tab_offset.is_animating(self.navigation_time))
+        {
+            subs.push(iced::time::every(Duration::from_millis(16)).map(Message::NavigationTick));
+        }
         Subscription::batch(subs)
     }
 
     fn fetch_home(&mut self, mood: Option<Mood>) -> Task<Message> {
+        self.show_tab(Screen::Home);
         let Some(api) = self.api.clone() else {
             return Task::none();
         };
-        self.back_stack = vec![Screen::Home];
         self.selected_mood = mood.clone();
         self.loading = true;
         self.error = None;
@@ -301,7 +341,7 @@ impl OrbitersApp {
         match message {
             Message::GoHome => self.fetch_home(None),
             Message::GoSearch => {
-                self.back_stack = vec![Screen::Search];
+                self.show_tab(Screen::Search);
                 Task::none()
             }
             Message::GoBack => {
@@ -334,7 +374,7 @@ impl OrbitersApp {
                 let Some(api) = self.api.clone() else {
                     return Task::none();
                 };
-                self.back_stack = vec![Screen::Search];
+                self.show_tab(Screen::Search);
                 self.loading = true;
                 self.error = None;
                 Task::perform(
@@ -561,11 +601,33 @@ impl OrbitersApp {
                 self.audio.set_volume(self.volume);
                 Task::none()
             }
+            Message::ToggleSidebar => {
+                let width = if self.sidebar_width.value() > 0.0 {
+                    0.0
+                } else {
+                    SIDEBAR_WIDTH
+                };
+                self.navigation_time = Instant::now();
+                if self.reduced_motion {
+                    self.sidebar_width = Animation::new(width);
+                } else {
+                    let current_width = self
+                        .sidebar_width
+                        .interpolate_with(|width| width, self.navigation_time);
+                    self.sidebar_width = Animation::new(current_width)
+                        .duration(Duration::from_millis(240))
+                        .easing(Easing::EaseOutCubic)
+                        .go(width, self.navigation_time);
+                }
+                Task::none()
+            }
             Message::ToggleReducedMotion => {
                 self.reduced_motion = !self.reduced_motion;
                 if self.reduced_motion {
                     self.accent = self.target_accent;
                     self.secondary = self.target_secondary;
+                    self.sidebar_width = Animation::new(self.sidebar_width.value());
+                    self.tab_offset = Animation::new(0.0);
                 }
                 Task::none()
             }
@@ -642,6 +704,10 @@ impl OrbitersApp {
                 }
                 Task::none()
             }
+            Message::NavigationTick(now) => {
+                self.navigation_time = self.navigation_time.max(now);
+                Task::none()
+            }
             Message::Tick => {
                 let snap = self.audio.snapshot();
                 self.is_playing = snap.is_playing;
@@ -693,12 +759,23 @@ impl OrbitersApp {
         .width(Length::Fill)
         .height(Length::Fill);
 
-        let sidebar = self.view_sidebar();
         let search_bar = self.view_search_bar();
-        let main_panel = container(self.view_main_content())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(glass_panel(self.accent, 26.0));
+        let tab_offset = match self.current_screen() {
+            Screen::Home | Screen::Search => {
+                self.tab_offset.interpolate_with(|x| x, self.navigation_time)
+            }
+            _ => 0.0,
+        };
+        let main_panel = container(
+            stack![
+                Space::new().width(Length::Fill).height(Length::Fill),
+                pin(self.view_main_content()).x(tab_offset),
+            ]
+            .clip(true),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(glass_panel(self.accent, 26.0));
 
         let mut right_col = column![search_bar, main_panel].spacing(14);
         if let Some(err) = &self.error {
@@ -706,11 +783,27 @@ impl OrbitersApp {
         }
         right_col = right_col.push(self.view_now_playing_dock());
 
+        let sidebar_width = self
+            .sidebar_width
+            .interpolate_with(|width| width, self.navigation_time);
+        let mut sidebar = stack![Space::new().width(sidebar_width).height(Length::Fill)]
+            .width(sidebar_width)
+            .height(Length::Fill)
+            .clip(true);
+        if sidebar_width > 0.0 {
+            let sidebar_ready = !self.sidebar_width.is_animating(self.navigation_time);
+            sidebar = sidebar
+                .push(pin(self.view_sidebar(sidebar_ready)).x(sidebar_width - SIDEBAR_WIDTH));
+        }
+
         let layout = container(
-            row![sidebar, right_col.width(Length::Fill).height(Length::Fill)]
-                .spacing(16)
-                .width(Length::Fill)
-                .height(Length::Fill),
+            row![
+                sidebar,
+                Space::new().width(SIDEBAR_GAP * sidebar_width / SIDEBAR_WIDTH),
+                right_col.width(Length::Fill).height(Length::Fill),
+            ]
+            .width(Length::Fill)
+            .height(Length::Fill),
         )
         .padding(18)
         .width(Length::Fill)
@@ -719,7 +812,7 @@ impl OrbitersApp {
         stack![atmosphere, layout].into()
     }
 
-    fn view_sidebar(&self) -> Element<'_, Message> {
+    fn view_sidebar(&self, interactive: bool) -> Element<'_, Message> {
         let is_search = matches!(self.current_screen(), Screen::Search);
         let brand = row![
             container(icons::orbiters_mark(24.0, self.accent))
@@ -727,7 +820,7 @@ impl OrbitersApp {
                 .style(glass_panel(self.accent, 14.0)),
             column![
                 text("Orbiters").size(20).color(TEXT_PRIMARY),
-                text("Native Liquid Glass").size(11).color(TEXT_SECONDARY),
+                text("Native Liquid Glass").size(small_text_size(11)).color(TEXT_SECONDARY),
             ]
             .spacing(2),
         ]
@@ -745,7 +838,7 @@ impl OrbitersApp {
         .width(Length::Fill)
         .padding(Padding::from([11, 14]))
         .style(glass_card(!is_search, self.accent, 14.0))
-        .on_press(Message::GoHome);
+        .on_press_maybe(interactive.then_some(Message::GoHome));
 
         let search_btn = button(
             row![
@@ -758,7 +851,7 @@ impl OrbitersApp {
         .width(Length::Fill)
         .padding(Padding::from([11, 14]))
         .style(glass_card(is_search, self.accent, 14.0))
-        .on_press(Message::GoSearch);
+        .on_press_maybe(interactive.then_some(Message::GoSearch));
 
         let bottom_block: Element<'_, Message> = if let Some(track) = &self.current_track {
             let mut card = column![].spacing(8);
@@ -772,7 +865,7 @@ impl OrbitersApp {
             }
             card = card
                 .push(text(&track.title).size(13).color(TEXT_PRIMARY))
-                .push(text(&track.artists).size(11).color(TEXT_SECONDARY));
+                .push(text(&track.artists).size(small_text_size(11)).color(TEXT_SECONDARY));
             container(card)
                 .padding(12)
                 .width(Length::Fill)
@@ -780,8 +873,8 @@ impl OrbitersApp {
                 .into()
         } else {
             column![
-                text("DESIGNED TO FEEL QUIET").size(10).color(TEXT_SECONDARY),
-                text("Your music, in its own space.").size(12).color(TEXT_SECONDARY),
+                text("DESIGNED TO FEEL QUIET").size(small_text_size(10)).color(TEXT_SECONDARY),
+                text("Your music, in its own space.").size(small_text_size(12)).color(TEXT_SECONDARY),
             ]
             .spacing(4)
             .into()
@@ -802,7 +895,7 @@ impl OrbitersApp {
                         self.accent
                     },
                 ),
-                text(motion_label).size(12),
+                text(motion_label).size(small_text_size(12)),
             ]
             .spacing(10)
             .align_y(Alignment::Center),
@@ -810,7 +903,7 @@ impl OrbitersApp {
         .width(Length::Fill)
         .padding(Padding::from([9, 12]))
         .style(glass_card(!self.reduced_motion, self.accent, 14.0))
-        .on_press(Message::ToggleReducedMotion);
+        .on_press_maybe(interactive.then_some(Message::ToggleReducedMotion));
 
         let bg_label = if self.stay_in_background {
             "Stay in tray: On"
@@ -827,7 +920,7 @@ impl OrbitersApp {
                         TEXT_SECONDARY
                     },
                 ),
-                text(bg_label).size(12),
+                text(bg_label).size(small_text_size(12)),
             ]
             .spacing(10)
             .align_y(Alignment::Center),
@@ -835,7 +928,7 @@ impl OrbitersApp {
         .width(Length::Fill)
         .padding(Padding::from([9, 12]))
         .style(glass_card(self.stay_in_background, self.accent, 14.0))
-        .on_press(Message::ToggleStayInBackground);
+        .on_press_maybe(interactive.then_some(Message::ToggleStayInBackground));
 
         let content = column![
             brand,
@@ -852,7 +945,7 @@ impl OrbitersApp {
         .height(Length::Fill);
 
         container(content)
-            .width(232)
+            .width(SIDEBAR_WIDTH)
             .height(Length::Fill)
             .style(glass_panel(self.accent, 26.0))
             .into()
@@ -886,6 +979,17 @@ impl OrbitersApp {
                 .padding(Padding::from([8, 16]))
                 .style(accent_pill_button(self.accent))
                 .on_press(Message::SubmitSearch),
+        );
+        let sidebar_label = if self.sidebar_width.value() > 0.0 {
+            "Hide sidebar"
+        } else {
+            "Show sidebar"
+        };
+        bar_row = bar_row.push(
+            button(text(sidebar_label).size(13))
+                .padding(Padding::from([8, 12]))
+                .style(glass_card(false, self.accent, 999.0))
+                .on_press(Message::ToggleSidebar),
         );
 
         container(bar_row)
@@ -921,9 +1025,9 @@ impl OrbitersApp {
                 .spacing(4),
                 Space::new().width(Length::Fill),
                 if self.loading {
-                    text("Loading…").size(12).color(self.accent)
+                    text("Loading…").size(small_text_size(12)).color(self.accent)
                 } else {
-                    text("").size(12)
+                    text("").size(small_text_size(12))
                 }
             ]
             .align_y(Alignment::Center),
@@ -935,7 +1039,7 @@ impl OrbitersApp {
             for mood in &self.home_moods {
                 let selected = self.selected_mood.as_ref().map(|m| &m.id) == Some(&mood.id);
                 mood_row = mood_row.push(
-                    button(text(&mood.label).size(12))
+                    button(text(&mood.label).size(small_text_size(12)))
                         .padding(Padding::from([7, 14]))
                         .style(glass_card(selected, self.accent, 999.0))
                         .on_press(Message::SelectMood(mood.clone())),
@@ -1147,7 +1251,7 @@ impl OrbitersApp {
         play_msg: Option<Message>,
     ) -> Element<'a, Message> {
         let back_btn = button(
-            row![icons::back(16.0, TEXT_PRIMARY), text("Back").size(12)]
+            row![icons::back(16.0, TEXT_PRIMARY), text("Back").size(small_text_size(12))]
                 .spacing(6)
                 .align_y(Alignment::Center),
         )
@@ -1162,7 +1266,7 @@ impl OrbitersApp {
         }
         if let Some(desc) = description.filter(|d| !d.is_empty()) {
             let trimmed: String = desc.chars().take(160).collect();
-            info = info.push(text(trimmed).size(12).color(TEXT_SECONDARY));
+            info = info.push(text(trimmed).size(small_text_size(12)).color(TEXT_SECONDARY));
         }
         if let Some(msg) = play_msg {
             info = info.push(Space::new().height(4)).push(
@@ -1225,7 +1329,7 @@ impl OrbitersApp {
                 artwork,
                 text(badge).size(9).color(self.accent),
                 text(item_title).size(13).color(TEXT_PRIMARY),
-                text(item_subtitle).size(11).color(TEXT_SECONDARY),
+                text(item_subtitle).size(small_text_size(11)).color(TEXT_SECONDARY),
             ]
             .spacing(5)
             .width(142);
@@ -1254,7 +1358,7 @@ impl OrbitersApp {
             icons::eq(16.0, self.accent)
         } else {
             text(index.to_string())
-                .size(12)
+                .size(small_text_size(12))
                 .color(if selected { self.accent } else { TEXT_SECONDARY })
                 .into()
         };
@@ -1280,11 +1384,11 @@ impl OrbitersApp {
                 text(&track.title)
                     .size(14)
                     .color(if selected { self.accent } else { TEXT_PRIMARY }),
-                text(subtitle).size(12).color(TEXT_SECONDARY),
+                text(subtitle).size(small_text_size(12)).color(TEXT_SECONDARY),
             ]
             .spacing(2)
             .width(Length::Fill),
-            text(duration_text).size(12).color(TEXT_SECONDARY),
+            text(duration_text).size(small_text_size(12)).color(TEXT_SECONDARY),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
@@ -1307,7 +1411,7 @@ impl OrbitersApp {
             self.view_artwork_box(art_url, 52.0),
             column![
                 text(title).size(14).color(TEXT_PRIMARY),
-                text(artist).size(12).color(TEXT_SECONDARY),
+                text(artist).size(small_text_size(12)).color(TEXT_SECONDARY),
             ]
             .spacing(2)
             .width(190),
@@ -1347,12 +1451,12 @@ impl OrbitersApp {
         };
 
         let seek_row = row![
-            text(format_duration(self.position_ms)).size(11).color(TEXT_SECONDARY),
+            text(format_duration(self.position_ms)).size(small_text_size(11)).color(TEXT_SECONDARY),
             slider(0.0..=1.0, progress, Message::SeekChanged)
                 .step(0.005_f32)
                 .style(glass_slider_style(self.accent))
                 .width(Length::Fill),
-            text(format_duration(self.duration_ms)).size(11).color(TEXT_SECONDARY),
+            text(format_duration(self.duration_ms)).size(small_text_size(11)).color(TEXT_SECONDARY),
         ]
         .spacing(10)
         .align_y(Alignment::Center)
@@ -1395,7 +1499,10 @@ impl OrbitersApp {
     fn view_error_banner<'a>(&'a self, err: &'a str) -> Element<'a, Message> {
         container(
             row![
-                text(err).size(13).color(Color::from_rgb(1.0, 0.85, 0.88)).width(Length::Fill),
+                text(err)
+                    .size(if cfg!(windows) { 15 } else { 13 })
+                    .color(Color::from_rgb(1.0, 0.85, 0.88))
+                    .width(Length::Fill),
                 button(icons::close(15.0, Color::from_rgb(1.0, 0.85, 0.88)))
                     .padding(6)
                     .style(glass_card(false, self.accent, 999.0))

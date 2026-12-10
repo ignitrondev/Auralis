@@ -1,5 +1,8 @@
 pub mod model;
 
+#[cfg(any(windows, test))]
+mod windows_audio;
+
 use model::{
     CoreAlbum, CoreAlbumDetail, CoreArtist, CoreArtistDetail, CoreAudioData, CoreCatalogItem,
     CoreCatalogSection, CoreError, CoreHomeFeed, CoreMood, CorePlaylist, CorePlaylistDetail,
@@ -702,6 +705,21 @@ impl OrbitersCoreClient {
         user_agent: &str,
         expected_size: u64,
     ) -> Result<Vec<u8>, String> {
+        #[cfg(windows)]
+        return self
+            .download_windows_stream_bytes(url, user_agent, expected_size)
+            .await;
+        #[cfg(not(windows))]
+        self.download_stream_payload(url, user_agent, expected_size)
+            .await
+    }
+
+    async fn download_stream_payload(
+        &self,
+        url: &str,
+        user_agent: &str,
+        expected_size: u64,
+    ) -> Result<Vec<u8>, String> {
         let chunk_size: u64 = 512 * 1024;
         if expected_size > 0 {
             let mut out = Vec::with_capacity(expected_size as usize);
@@ -715,16 +733,36 @@ impl OrbitersCoreClient {
                     .header(reqwest::header::RANGE, format!("bytes={offset}-{end}"))
                     .send()
                     .await
-                    .map_err(|e| format!("Stream download failed: {e}"))?;
+                    .map_err(|e| {
+                        if cfg!(any(windows, test)) {
+                            format!("Stream download failed at byte {offset}: {}", e.without_url())
+                        } else {
+                            format!("Stream download failed: {e}")
+                        }
+                    })?;
 
                 let status = resp.status();
                 if !status.is_success() {
-                    return Err(format!("YouTube stream returned HTTP {}", status.as_u16()));
+                    let detail = format!("YouTube stream returned HTTP {}", status.as_u16());
+                    return Err(if cfg!(any(windows, test)) {
+                        format!("{detail} at byte {offset}")
+                    } else {
+                        detail
+                    });
                 }
                 let chunk = resp
                     .bytes()
                     .await
-                    .map_err(|e| format!("Failed reading audio chunk: {e}"))?;
+                    .map_err(|e| {
+                        if cfg!(any(windows, test)) {
+                            format!("Failed reading audio chunk at byte {offset}: {}", e.without_url())
+                        } else {
+                            format!("Failed reading audio chunk: {e}")
+                        }
+                    })?;
+                if cfg!(any(windows, test)) && status == reqwest::StatusCode::OK {
+                    return Ok(chunk.to_vec());
+                }
                 if chunk.is_empty() {
                     break;
                 }
