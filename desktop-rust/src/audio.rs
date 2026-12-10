@@ -13,7 +13,7 @@ pub struct PlaybackSnapshot {
 }
 
 struct EngineInner {
-    _sink_handle: MixerDeviceSink,
+    sink_handle: MixerDeviceSink,
     player: Player,
     duration_ms: u64,
     volume: f32,
@@ -31,7 +31,7 @@ impl AudioEngine {
             let player = Player::connect_new(&handle.mixer());
             player.set_volume(0.85);
             EngineInner {
-                _sink_handle: handle,
+                sink_handle: handle,
                 player,
                 duration_ms: 0,
                 volume: 0.85,
@@ -51,7 +51,7 @@ impl AudioEngine {
             let player = Player::connect_new(&handle.mixer());
             player.set_volume(0.85);
             *guard = Some(EngineInner {
-                _sink_handle: handle,
+                sink_handle: handle,
                 player,
                 duration_ms: 0,
                 volume: 0.85,
@@ -68,13 +68,22 @@ impl AudioEngine {
             .filter(|&ms| ms > 0)
             .unwrap_or(fallback_duration_ms);
 
-        engine.player.clear();
-        engine.player.set_volume(engine.volume);
-        engine.player.append(source);
-        engine.player.play();
+        let player = Player::connect_new(engine.sink_handle.mixer());
+        player.set_volume(engine.volume);
+        player.append(source);
+        engine.player = player;
         engine.duration_ms = duration_ms;
         engine.has_track = true;
         Ok(duration_ms)
+    }
+
+    pub fn stop(&self) {
+        if let Ok(mut guard) = self.inner.lock() {
+            if let Some(engine) = guard.as_mut() {
+                engine.player.stop();
+                engine.has_track = false;
+            }
+        }
     }
 
     pub fn toggle(&self) -> bool {

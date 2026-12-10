@@ -59,6 +59,12 @@ enum Screen {
     Artist(ArtistDetail),
 }
 
+enum PlaybackLoad {
+    Idle,
+    Loading { _request: iced::task::Handle },
+    Ready,
+}
+
 #[derive(Debug, Clone)]
 enum Message {
     GoHome,
@@ -113,7 +119,7 @@ struct OrbitersApp {
     current_track: Option<Track>,
     play_token: u64,
     is_playing: bool,
-    is_buffering: bool,
+    playback_load: PlaybackLoad,
     position_ms: u64,
     duration_ms: u64,
     volume: f32,
@@ -157,7 +163,7 @@ impl OrbitersApp {
             current_track: None,
             play_token: 0,
             is_playing: false,
-            is_buffering: false,
+            playback_load: PlaybackLoad::Idle,
             position_ms: 0,
             duration_ms: 0,
             volume: 0.85,
@@ -209,7 +215,7 @@ impl OrbitersApp {
         if self.tray.is_some() || cfg!(windows) {
             subs.push(iced::time::every(Duration::from_millis(180)).map(|_| Message::PollTray));
         }
-        if self.is_playing || self.is_buffering {
+        if self.is_playing {
             subs.push(iced::time::every(Duration::from_millis(300)).map(|_| Message::Tick));
         }
         let color_animating = !colors_close(self.accent, self.target_accent)
@@ -311,8 +317,8 @@ impl OrbitersApp {
         }
         self.play_token = self.play_token.wrapping_add(1);
         let token = self.play_token;
+        self.audio.stop();
         self.is_playing = false;
-        self.is_buffering = true;
         self.position_ms = 0;
         self.duration_ms = track.duration_ms.unwrap_or(0);
         self.error = None;
@@ -326,15 +332,39 @@ impl OrbitersApp {
 
         let audio_task = Task::perform(
             async move {
-                api.fetch_audio_bytes(track_id)
-                    .await
+                let request = api.fetch_audio_bytes(track_id);
+                let result = if cfg!(windows) {
+                    tokio::time::timeout(Duration::from_secs(20), request)
+                        .await
+                        .map_err(|_| String::from("YouTube playback timed out. Press Play to retry."))?
+                } else {
+                    request.await
+                };
+                result
                     .map(|d| (d.bytes, d.duration_ms))
                     .map_err(|e| e.to_string())
             },
             move |res| Message::AudioReady(token, res),
         );
+        let (audio_task, handle) = audio_task.abortable();
+        self.playback_load = PlaybackLoad::Loading {
+            _request: handle.abort_on_drop(),
+        };
 
         Task::batch([art_task, audio_task])
+    }
+
+    fn toggle_playback(&mut self) -> Task<Message> {
+        match &self.playback_load {
+            PlaybackLoad::Loading { .. } => {}
+            PlaybackLoad::Ready => self.is_playing = self.audio.toggle(),
+            PlaybackLoad::Idle => {
+                if let Some(track) = self.current_track.clone() {
+                    return self.start_track(track, self.queue.clone());
+                }
+            }
+        }
+        Task::none()
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -540,33 +570,26 @@ impl OrbitersApp {
                 if token != self.play_token {
                     return Task::none();
                 }
-                self.is_buffering = false;
-                match res {
-                    Ok((bytes, duration_hint)) => {
-                        let fallback = duration_hint.unwrap_or(self.duration_ms);
-                        match self.audio.play_bytes(bytes, fallback) {
-                            Ok(dur) => {
-                                self.duration_ms = dur;
-                                self.position_ms = 0;
-                                self.is_playing = true;
-                            }
-                            Err(err) => {
-                                self.is_playing = false;
-                                self.error = Some(err);
-                            }
-                        }
+                let result = res.and_then(|(bytes, duration_hint)| {
+                    self.audio
+                        .play_bytes(bytes, duration_hint.unwrap_or(self.duration_ms))
+                });
+                match result {
+                    Ok(duration_ms) => {
+                        self.playback_load = PlaybackLoad::Ready;
+                        self.duration_ms = duration_ms;
+                        self.position_ms = 0;
+                        self.is_playing = true;
                     }
                     Err(err) => {
+                        self.playback_load = PlaybackLoad::Idle;
                         self.is_playing = false;
                         self.error = Some(err);
                     }
                 }
                 Task::none()
             }
-            Message::TogglePlay => {
-                self.is_playing = self.audio.toggle();
-                Task::none()
-            }
+            Message::TogglePlay => self.toggle_playback(),
             Message::PlayPrev => {
                 if self.current_index > 0 {
                     if let Some(track) = self.queue.get(self.current_index - 1).cloned() {
@@ -668,9 +691,7 @@ impl OrbitersApp {
                                 tasks.push(window::latest().map(Message::RestoreWindow));
                             }
                         }
-                        tray::TrayAction::TogglePlay => {
-                            self.is_playing = self.audio.toggle();
-                        }
+                        tray::TrayAction::TogglePlay => tasks.push(self.toggle_playback()),
                         tray::TrayAction::Next => {
                             if let Some(track) = self.queue.get(self.current_index + 1).cloned() {
                                 let q = self.queue.clone();
@@ -716,6 +737,7 @@ impl OrbitersApp {
                     self.duration_ms = snap.duration_ms;
                 }
                 if snap.finished {
+                    self.playback_load = PlaybackLoad::Idle;
                     if let Some(next_track) = self.queue.get(self.current_index + 1).cloned() {
                         let q = self.queue.clone();
                         return self.start_track(next_track, q);
@@ -818,11 +840,7 @@ impl OrbitersApp {
             container(icons::orbiters_mark(24.0, self.accent))
                 .padding(8)
                 .style(glass_panel(self.accent, 14.0)),
-            column![
-                text("Orbiters").size(20).color(TEXT_PRIMARY),
-                text("Native Liquid Glass").size(small_text_size(11)).color(TEXT_SECONDARY),
-            ]
-            .spacing(2),
+            text("Orbiters").size(20).color(TEXT_PRIMARY),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
@@ -1419,7 +1437,7 @@ impl OrbitersApp {
         .spacing(12)
         .align_y(Alignment::Center);
 
-        let play_widget: Element<'_, Message> = if self.is_buffering {
+        let play_widget: Element<'_, Message> = if matches!(self.playback_load, PlaybackLoad::Loading { .. }) {
             text("…").size(16).color(OBSIDIAN).into()
         } else if self.is_playing {
             icons::pause(20.0, OBSIDIAN)
