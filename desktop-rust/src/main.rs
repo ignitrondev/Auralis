@@ -2,6 +2,7 @@
 
 mod audio;
 mod icons;
+mod single_instance;
 mod theme;
 mod tray;
 
@@ -29,6 +30,9 @@ use theme::{
 };
 
 pub fn main() -> iced::Result {
+    if !single_instance::acquire_or_focus_existing() {
+        return Ok(());
+    }
     iced::application(OrbitersApp::boot, OrbitersApp::update, OrbitersApp::view)
         .title("Orbiters")
         .theme(|_: &OrbitersApp| Theme::Dark)
@@ -168,7 +172,7 @@ impl OrbitersApp {
 
     fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![window::close_requests().map(Message::WindowCloseRequested)];
-        if self.tray.is_some() {
+        if self.tray.is_some() || cfg!(windows) {
             subs.push(iced::time::every(Duration::from_millis(180)).map(|_| Message::PollTray));
         }
         if self.is_playing || self.is_buffering {
@@ -579,11 +583,14 @@ impl OrbitersApp {
                 }
             }
             Message::PollTray => {
-                let actions = self
+                let mut actions = self
                     .tray
                     .as_ref()
                     .map(|t| t.poll_actions())
                     .unwrap_or_default();
+                if single_instance::take_wake_signal() {
+                    actions.push(tray::TrayAction::Show);
+                }
                 let mut tasks = Vec::new();
                 for action in actions {
                     match action {
